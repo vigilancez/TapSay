@@ -46,3 +46,7 @@ Built natively with **Rust + Tauri v2** (Windows) and **Kotlin + Jetpack Compose
 
 - Architecture & design notes: [tapsay_design.md](tapsay_design.md)
 - Companion protocol: [docs/protocol.md](docs/protocol.md)
+
+---
+
+<p align="center">Built with Google Antigravity &amp; Gemini</p>

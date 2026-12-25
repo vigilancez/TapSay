@@ -46,3 +46,7 @@ Windows 端基于 **Rust + Tauri v2** 原生构建，Android 端基于 **Kotlin 
 
 - 架构与设计文档：[tapsay_design.md](tapsay_design.md)
 - 手机通信协议：[docs/protocol.md](docs/protocol.md)
+
+---
+
+<p align="center">由 Google Antigravity &amp; Gemini 协助构建</p>
