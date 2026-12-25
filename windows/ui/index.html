@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TapSay 设置</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <div class="app">
+      <div class="titlebar" data-tauri-drag-region>
+        <img class="titlebar-icon" src="icon-glyph.png" alt="" draggable="false" />
+        <span class="titlebar-title" data-tauri-drag-region>TapSay 设置</span>
+        <div class="titlebar-drag" data-tauri-drag-region></div>
+        <div class="win-controls">
+          <button id="winMin" title="最小化" aria-label="最小化">
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10" stroke="currentColor" stroke-width="1" fill="none"/></svg>
+          </button>
+          <button id="winMax" title="最大化" aria-label="最大化">
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1"/></svg>
+          </button>
+          <button id="winClose" class="close" title="关闭" aria-label="关闭">
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1" fill="none"/></svg>
+          </button>
+        </div>
+      </div>
+      <!-- resize handles for the undecorated window -->
+      <div class="rz n" data-dir="North"></div>
+      <div class="rz s" data-dir="South"></div>
+      <div class="rz w" data-dir="West"></div>
+      <div class="rz e" data-dir="East"></div>
+      <div class="rz nw" data-dir="NorthWest"></div>
+      <div class="rz ne" data-dir="NorthEast"></div>
+      <div class="rz sw" data-dir="SouthWest"></div>
+      <div class="rz se" data-dir="SouthEast"></div>
+
+      <aside class="rail">
+        <nav>
+          <button data-tab="history" class="active"><span class="ico">◷</span>识别历史</button>
+          <button data-tab="asr"><span class="ico">◎</span>识别服务</button>
+          <button data-tab="recording"><span class="ico">⌨</span>触发与录音</button>
+          <button data-tab="text"><span class="ico">¶</span>文本处理</button>
+          <button data-tab="phone"><span class="ico">▤</span>手机麦克风</button>
+          <button data-tab="backup"><span class="ico">⇅</span>数据备份</button>
+          <button data-tab="about"><span class="ico">ⓘ</span>关于</button>
+        </nav>
+
+        <div class="rail-foot">
+          <div class="state" id="adminState"><i></i><span>检查中…</span></div>
+          <div id="hotkeyState" style="margin-top: 6px">触发键 —</div>
+        </div>
+      </aside>
+
+      <main>
+        <header>
+          <h1 id="paneTitle">识别历史</h1>
+          <p id="paneHint">最近上屏的文字</p>
+          <button class="ghost theme-btn" id="btnTheme" title="切换主题">☾ 暗色</button>
+        </header>
+
+        <div class="scroll">
+          <!-- ------------------------------------------------------------- ASR -->
+          <section class="pane" id="pane-asr">
+            <div class="card">
+              <h3>识别服务</h3>
+              <div class="seg" id="providerChips">
+                <button type="button" data-provider="doubao">豆包流式语音识别</button>
+                <button type="button" data-provider="qwen">千问 Qwen-ASR</button>
+                <button type="button" data-provider="openai">本地 / 其他</button>
+              </div>
+              <p class="help">三家各有自己的配置，来回切换不会丢凭证；只保存在本机配置目录里。</p>
+            </div>
+
+            <div class="card provider-panel" data-for="doubao">
+              <h3>豆包（火山引擎）</h3>
+              <label>API Key</label>
+              <div class="secret">
+                <input id="doubaoKey" type="password" spellcheck="false" placeholder="粘贴火山引擎控制台的 API Key" />
+                <button type="button" class="reveal" data-target="doubaoKey" title="显示明文" aria-label="显示明文"></button>
+              </div>
+              <details class="advanced">
+                <summary>高级选项（资源 ID / WebSocket）</summary>
+                <div class="row">
+                  <label>资源 ID</label>
+                  <input id="doubaoResource" type="text" spellcheck="false" />
+                </div>
+                <p class="help">时长版 <code>volc.seedasr.sauc.duration</code>／并发版 <code>volc.seedasr.sauc.concurrent</code>，与你在控制台开通的套餐一致。</p>
+                <div class="row">
+                  <label>WebSocket</label>
+                  <input id="doubaoEndpoint" type="text" spellcheck="false" />
+                </div>
+              </details>
+              <div class="guide">
+                <span>还没有 API Key？</span>
+                <button type="button" class="linkbtn" data-url="https://my.feishu.cn/wiki/V4vLw2UfDiWcATkK2dyckhvynzc">隔壁家sayit教程</button>
+                <span class="sep">·</span>
+                <button type="button" class="linkbtn" data-url="https://console.volcengine.com/speech/new/overview">打开火山引擎控制台</button>
+              </div>
+            </div>
+
+            <div class="card provider-panel" data-for="qwen" hidden>
+              <h3>千问（阿里云百炼）</h3>
+              <label>API Key</label>
+              <div class="secret">
+                <input id="qwenKey" type="password" spellcheck="false" placeholder="sk-..." />
+                <button type="button" class="reveal" data-target="qwenKey" title="显示明文" aria-label="显示明文"></button>
+              </div>
+              <details class="advanced">
+                <summary>高级选项（工作区 / 区域 / 模型 / VAD）</summary>
+                <div class="row">
+                  <label>工作区 ID</label>
+                  <input id="qwenWorkspace" type="text" spellcheck="false" placeholder="可留空（默认走百炼通用网关）" />
+                </div>
+                <p class="help">留空时自动连接阿里云百炼通用网关（<code>dashscope.aliyuncs.com</code>）；若使用子业务空间或提示 404，再填写工作区 ID。</p>
+                <div class="row">
+                  <label>区域</label>
+                  <select id="qwenRegion">
+                    <option value="cn-beijing">华北2（北京）</option>
+                    <option value="ap-southeast-1">新加坡</option>
+                    <option value="eu-central-1">德国（法兰克福）</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label>模型</label>
+                  <input id="qwenModel" type="text" spellcheck="false" placeholder="qwen-audio-3.1-asr-flash-streaming" />
+                </div>
+                <div class="row">
+                  <label>语种提示</label>
+                  <input id="qwenLanguage" type="text" spellcheck="false" placeholder="zh / en，多个用逗号分隔，留空自动识别" />
+                </div>
+                <div class="row">
+                  <label>VAD 模型</label>
+                  <select id="qwenVad">
+                    <option value="near_meeting_16k">手持 / 近场（near_meeting_16k）</option>
+                    <option value="far_field_meeting_16k">会议 / 远场（far_field_meeting_16k）</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label>断句静音 (ms)</label>
+                  <input id="qwenSilence" type="number" min="200" max="6000" step="100" />
+                </div>
+                <p class="help">静音超过这个时长就认为一句话结束（200–6000，默认 800）。</p>
+                <label class="check">
+                  <input id="qwenKeepDialect" type="checkbox" />
+                  保留方言表达（不转成普通话）
+                </label>
+              </details>
+              <div class="guide">
+                <span>还没有 API Key？</span>
+                <button type="button" class="linkbtn" data-url="https://my.feishu.cn/wiki/V4vLw2UfDiWcATkK2dyckhvynzc">隔壁家sayit教程</button>
+                <span class="sep">·</span>
+                <button type="button" class="linkbtn" data-url="https://bailian.console.aliyun.com/">打开阿里云百炼控制台</button>
+              </div>
+            </div>
+
+            <div class="card provider-panel" data-for="openai" hidden>
+              <h3>本地 / 其他（OpenAI 兼容）</h3>
+              <div class="row">
+                <label>Base URL</label>
+                <input id="openaiBase" type="text" spellcheck="false" placeholder="http://127.0.0.1:8080/v1" />
+              </div>
+              <p class="help">
+                会向 <code>{Base URL}/audio/transcriptions</code> 上传 WAV。whisper.cpp 的 server、faster-whisper、
+                FunASR 包装服务和 LM Studio 都用这个协议。
+              </p>
+              <div class="row">
+                <label>API Key</label>
+                <div class="secret">
+                  <input id="openaiKey" type="password" spellcheck="false" placeholder="本地服务可留空" />
+                  <button type="button" class="reveal" data-target="openaiKey" title="显示明文" aria-label="显示明文"></button>
+                </div>
+              </div>
+              <div class="row">
+                <label>模型</label>
+                <input id="openaiModel" type="text" spellcheck="false" placeholder="whisper-1" />
+              </div>
+              <div class="row">
+                <label>语言</label>
+                <input id="openaiLanguage" type="text" spellcheck="false" placeholder="zh" />
+              </div>
+              <p class="help">这个协议是整段上传：录音时悬浮条显示「录音中」，松手后才变成「识别中…」，没有实时字幕。</p>
+            </div>
+          </section>
+
+          <!-- ---------------------------------------------------------- recording -->
+          <section class="pane" id="pane-recording">
+            <div class="card">
+              <h3>触发键</h3>
+              <div class="row">
+                <label>当前</label>
+                <div class="inline">
+                  <span class="kbd" id="hotkeyName">右 Alt</span>
+                  <button class="ghost" id="btnHotkey">修改</button>
+                </div>
+              </div>
+              <p class="help">按住说话，松开上屏；轻点一下会锁定录音，再按一次结束。录音中按 Esc 取消。</p>
+            </div>
+
+            <div class="card">
+              <h3>轻点 / 长按判定</h3>
+              <div class="row">
+                <label>阈值</label>
+                <input id="tapThreshold" type="range" min="80" max="800" step="10" />
+                <span class="kbd" id="tapValue" style="min-width: 62px">300 ms</span>
+              </div>
+              <p class="help">短于这个时间算「轻点」（锁定录音），长于则算「按住说话」。</p>
+            </div>
+
+            <div class="card">
+              <h3>麦克风</h3>
+              <label>输入设备</label>
+              <select id="micSelect"></select>
+              <p class="help">留空使用系统默认麦克风。手机当麦克风在「手机麦克风」页单独开关。</p>
+            </div>
+          </section>
+
+          <!-- ------------------------------------------------------------- text -->
+          <section class="pane" id="pane-text">
+            <div class="card">
+              <h3>标点与空白</h3>
+              <label class="check">
+                <input type="checkbox" id="punctToSpace" />
+                标点替换为空格
+              </label>
+              <label class="check" id="removePeriodRow">
+                <input type="checkbox" id="removePeriod" />
+                去掉识别结果末尾的句号
+              </label>
+              <p class="help">将常见句读标点换为空格并合并多余空白，保留 3.14、10:30 等数字格式。</p>
+            </div>
+
+            <div class="card">
+              <h3>上屏方式</h3>
+              <div class="mode-slider" id="outputModeSlider" data-active="clipboard" role="radiogroup" aria-label="上屏方式">
+                <span class="mode-thumb" aria-hidden="true"></span>
+                <button type="button" role="radio" aria-checked="true" data-mode="clipboard" class="on">剪贴板粘贴（默认）</button>
+                <button type="button" role="radio" aria-checked="false" data-mode="sendinput">模拟键盘（SendInput）</button>
+              </div>
+
+              <div id="clipboardOptions" style="margin-top: 12px">
+                <div class="row">
+                  <label>剪贴板恢复延迟</label>
+                  <input id="clipboardRestoreDelay" type="range" min="0" max="2000" step="50" />
+                  <span class="kbd" id="clipboardRestoreValue" style="min-width: 72px; text-align: center">200 ms</span>
+                </div>
+                <p class="help">粘贴前备份原剪贴板纯文本、写入时标记不进 Win+V 历史与云同步，发 <code>Ctrl+V</code> 后等待该时间再恢复原文本（兼容 RDP 远程桌面，网络较慢时可适当调大）；拉到 <code>0 ms</code> 表示不恢复原剪贴板。</p>
+              </div>
+
+              <div id="sendinputOptions" style="margin-top: 12px" hidden>
+                <label class="check" id="richeditDirectRow">
+                  <input type="checkbox" id="richeditDirectInsert" />
+                  Win11 记事本 / RichEditD2DPT 直插兼容（推荐）
+                </label>
+                <p class="help">使用 <code>SendInput + Unicode</code> 直接输入，不碰剪贴板；检测到本机 Win11 记事本（<code>RichEditD2DPT</code>）时改用原生 <code>EM_REPLACESEL</code> 直插，避免英文键盘下中文变方格子。</p>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>实时预览</h3>
+              <input id="previewIn" type="text" spellcheck="false" placeholder="输入一句话，看看最终会打出什么" />
+              <div class="preview-out empty" id="previewOut">输入一句话，这里显示最终会打出的文字</div>
+              <div class="inline">
+                <button class="ghost" id="btnSample">填示例</button>
+                    <span class="help">示例：中午吃西红柿炒蛋还是红烧肉？顺便帮我带杯咖啡。</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>自定义热词</h3>
+              <input id="hotwordInput" type="text" placeholder="输入热词后回车，例如：豆包、飞书、Kubernetes" />
+              <div class="chips" id="hotwords"></div>
+              <p class="help">热词影响的是识别（听成什么字），不会改写已经识别出来的文字。</p>
+            </div>
+          </section>
+
+          <!-- ------------------------------------------------------------ phone -->
+          <section class="pane" id="pane-phone">
+            <div class="card">
+              <h3>蓝牙连接（免扫码）</h3>
+              <label class="check">
+                <input type="checkbox" id="btEnabled" />
+                允许已通过系统蓝牙配对的手机推送音频
+              </label>
+              <p class="help" id="btStatus">未启用。适合没有 Wi-Fi 或公司内网隔离的场景：先在 Windows 蓝牙设置里与手机配对，开启后在手机端切到「蓝牙模式」即可直连。</p>
+            </div>
+
+            <div class="card">
+              <h3>网络连接（局域网 / Tailscale）</h3>
+              <label class="check">
+                <input type="checkbox" id="lanEnabled" />
+                允许已配对的手机通过网络推送音频
+              </label>
+                  <div class="row">
+                    <label>端口</label>
+                    <input id="lanPort" type="number" min="1024" max="65535" step="1" />
+                  </div>
+                  <div class="row">
+                    <label>广播地址</label>
+                    <select id="lanAddress"></select>
+                  </div>
+                  <p class="help" id="lanAddressHint"></p>
+                  <p class="help" id="lanError"></p>
+            </div>
+
+            <div class="card qr-card">
+              <div class="qr empty" id="qrBox">未启用</div>
+              <div class="qr-side">
+                <h3>扫码配对</h3>
+                <p>手机和电脑连同一个 Wi-Fi，用 TapSay App 扫描这个码。音频用二维码里的密钥加密后传输，只有配对过的手机能连。</p>
+                <code class="block" id="pairUrl">—</code>
+                <p class="help" id="lanHost"></p>
+                <button class="ghost danger" id="btnResetPair">重新生成配对密钥</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ---------------------------------------------------------- history -->
+          <section class="pane active" id="pane-history">
+            <div class="card">
+              <div class="row between">
+                <div class="inline">
+                  <label>保留条数</label>
+                  <input id="historyLimit" type="number" min="20" max="5000" step="10" />
+                  <label style="margin-left: 12px">自动清理</label>
+                  <select id="historyRetention" style="width: auto">
+                    <option value="7">超过 7 天</option>
+                    <option value="30">超过 30 天</option>
+                    <option value="0">不限</option>
+                  </select>
+                </div>
+                <button class="ghost danger" id="btnClearHistory">清空历史</button>
+              </div>
+            </div>
+            <div class="history" id="historyList"></div>
+          </section>
+
+          <!-- ----------------------------------------------------------- backup -->
+          <section class="pane" id="pane-backup">
+            <div class="card">
+              <h3>导出数据</h3>
+              <label class="check">
+                <input type="checkbox" id="expSettings" checked />
+                应用设置（触发键、上屏方式、标点处理、主题等）
+              </label>
+              <label class="check">
+                <input type="checkbox" id="expAsr" checked />
+                AI 服务与 API Key（豆包 / 千问 / 本地模型）
+              </label>
+              <label class="check">
+                <input type="checkbox" id="expHotwords" checked />
+                自定义热词
+              </label>
+              <label class="check">
+                <input type="checkbox" id="expHistory" checked />
+                识别历史
+              </label>
+              <div class="backup-warn" role="note">文件含 AI 服务明文密钥，请妥善保管</div>
+              <p class="help">不导出开机自启，以及手机麦克风的网络连接、蓝牙连接和配对密钥设置。</p>
+              <div class="inline" style="margin-top: 10px">
+                <button type="button" class="primary" id="btnExportBackup">导出备份文件…</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>导入数据</h3>
+              <p class="help">仅覆盖备份文件中包含的模块，自动保留本机开机自启及手机麦克风（网络/蓝牙/配对）设置；识别历史采用合并去重，不丢失本机已有记录，导入后立即生效。</p>
+              <div class="inline" style="margin-top: 10px">
+                <button type="button" class="ghost" id="btnPickBackup">选择备份文件导入…</button>
+              </div>
+
+              <div class="import-preview" id="importPreview" hidden>
+                <div class="kv"><span>文件</span><b id="impFileName">—</b></div>
+                <div class="kv"><span>导出时间</span><span id="impExportedAt">—</span></div>
+                <div class="kv"><span>包含内容</span><span id="impModules">—</span></div>
+                <div class="inline" style="margin-top: 12px">
+                  <button type="button" class="primary" id="btnConfirmImport">确认导入</button>
+                  <button type="button" class="ghost" id="btnCancelImport">取消</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ------------------------------------------------------------ about -->
+          <section class="pane" id="pane-about">
+            <div class="card">
+              <div class="kv"><span>版本</span><b id="verText">—</b></div>
+              <div class="kv"><span>运行权限</span><b id="adminText">—</b></div>
+              <div class="kv"><span>数据目录</span><code class="block" id="dataDir">—</code></div>
+            </div>
+
+            <div class="card">
+              <h3>开机自启</h3>
+              <label class="check">
+                <input type="checkbox" id="autostartToggle" />
+                登录 Windows 后自动启动（计划任务，最高权限，不弹 UAC）
+              </label>
+              <p class="help">需要以管理员身份运行 TapSay 才能创建该计划任务。</p>
+            </div>
+
+            <div class="card">
+              <h3>用法</h3>
+              <ul class="tips">
+                <li>按住触发键说话，松开后文字直接出现在当前光标处。</li>
+                <li>轻点触发键锁定录音，再按一次结束并上屏。</li>
+                <li>录音中按 Esc 取消，不输出任何文字。</li>
+                <li>手机和电脑同时触发时，先开始的优先，另一方会被忽略。</li>
+                <li>上屏采用模拟键盘输入（SendInput + Unicode），不经剪贴板与输入法，换行会自动去掉。</li>
+              </ul>
+            </div>
+
+            <div class="card row-actions">
+              <button class="ghost" id="btnOpenData">打开日志目录</button>
+              <button class="ghost danger" id="btnQuit">退出 TapSay</button>
+            </div>
+          </section>
+        </div>
+
+        <footer>
+          <span id="saveStatus"></span>
+          <button class="primary" id="btnSave">保存</button>
+        </footer>
+      </main>
+    </div>
+    <script src="settings.js"></script>
+  </body>
+</html>

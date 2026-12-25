@@ -1,0 +1,432 @@
+//! Tauri IPC surface used by the settings window.
+
+use std::sync::Arc;
+use tauri::Manager;
+
+use crate::audio;
+use crate::autostart;
+use crate::backup::{self, ExportOptions};
+use crate::bt;
+use crate::config::Config;
+use crate::history;
+use crate::hotkey;
+use crate::lan;
+use crate::log;
+use crate::state::{Shared, SharedState};
+use crate::typer;
+use crate::winx;
+
+fn snapshot(shared: &Arc<Shared>) -> serde_json::Value {
+    let cfg = shared.cfg.lock().unwrap().clone();
+    let items = shared.history.lock().unwrap().clone();
+    let lan_error = shared.lan_error.lock().unwrap().clone();
+    let bt_error = shared.bt_error.lock().unwrap().clone();
+    let bt_channel = bt::active_channel(shared);
+    let port = lan::active_port(shared).unwrap_or(cfg.lan_port);
+
+    let mut paired = cfg.clone();
+    paired.lan_port = port;
+    let url = if cfg.lan_enabled {
+        lan::pair_url(&paired)
+    } else {
+        String::new()
+    };
+    let qr = if url.is_empty() {
+        String::new()
+    } else {
+        lan::qr_svg(&url).unwrap_or_default()
+    };
+
+    let keys: Vec<serde_json::Value> = hotkey::KEY_CHOICES
+        .iter()
+        .map(|(vk, name)| serde_json::json!({ "vk": vk, "name": name }))
+        .collect();
+
+    serde_json::json!({
+        "config": cfg,
+        "runtime": {
+            "version": env!("CARGO_PKG_VERSION"),
+            "admin": winx::is_admin(),
+            "autostart": autostart::is_enabled(),
+            "asr_configured": cfg.asr.is_configured(),
+            "theme": crate::theme::resolve(&cfg),
+            "hotkey_name": hotkey::key_name(cfg.hotkey_vk),
+            "data_dir": crate::config::data_dir().to_string_lossy(),
+            "log_path": crate::config::data_dir().join("tapsay.log").to_string_lossy(),
+        },
+        "mics": audio::list_input_devices(),
+        "keys": keys,
+        "history": items,
+        "pairing": {
+            "enabled": cfg.lan_enabled,
+            "port": port,
+            "url": url,
+            "qr": qr,
+            "error": lan_error,
+            "host": lan::resolve_host(&cfg).unwrap_or_default(),
+        },
+        "bluetooth": {
+            "enabled": cfg.bt_enabled,
+            "active": bt_channel.is_some(),
+            "channel": bt_channel,
+            "error": bt_error,
+        },
+        // Everything the "broadcast address" dropdown can offer, plus what "auto" resolves
+        // to right now.
+        "lan_addresses": lan::candidates(),
+        "lan_auto_host": lan::local_ipv4().unwrap_or_default(),
+    })
+}
+
+#[tauri::command]
+pub fn get_state(state: SharedState<'_>) -> serde_json::Value {
+    snapshot(state.inner())
+}
+
+#[tauri::command]
+pub fn save_config(state: SharedState<'_>, config: Config) -> Result<serde_json::Value, String> {
+    let shared = state.inner().clone();
+    let mut cfg = config;
+    cfg.ensure_secrets();
+    cfg.history_limit = cfg.history_limit.clamp(20, 5000);
+    if !matches!(cfg.history_retention_days, 0 | 7 | 30) {
+        cfg.history_retention_days = 7;
+    }
+    cfg.tap_threshold_ms = cfg.tap_threshold_ms.clamp(80, 2000);
+    cfg.clipboard_restore_delay_ms = cfg.clipboard_restore_delay_ms.min(2000);
+    if cfg.lan_port < 1024 {
+        cfg.lan_port = 47654;
+    }
+    for word in cfg.hotwords.iter_mut() {
+        *word = word.trim().to_string();
+    }
+    cfg.hotwords.retain(|w| !w.is_empty());
+
+    if cfg.autostart != autostart::is_enabled() {
+        if let Err(e) = autostart::set(cfg.autostart) {
+            return Err(format!("开机自启设置失败：{e:#}"));
+        }
+    }
+    cfg.autostart = autostart::is_enabled();
+
+    cfg.save().map_err(|e| format!("保存配置失败：{e:#}"))?;
+    hotkey::set_hotkey(cfg.hotkey_vk);
+
+    let (lan_changed, bt_changed) = {
+        let old = shared.cfg.lock().unwrap();
+        let lan_c = old.lan_enabled != cfg.lan_enabled
+            || old.lan_port != cfg.lan_port
+            || old.lan_host != cfg.lan_host
+            || old.pair_secret != cfg.pair_secret
+            || old.pair_id != cfg.pair_id;
+        let bt_c = old.bt_enabled != cfg.bt_enabled;
+        (lan_c, bt_c)
+    };
+    let (history_limit, history_retention_days) = (cfg.history_limit, cfg.history_retention_days);
+    *shared.cfg.lock().unwrap() = cfg;
+    {
+        let mut items = shared.history.lock().unwrap();
+        history::prune(&mut items, history_limit, history_retention_days);
+    }
+    if lan_changed {
+        lan::restart(&shared);
+    }
+    if bt_changed {
+        bt::restart(&shared);
+    }
+    log::info("settings saved");
+    Ok(snapshot(&shared))
+}
+
+#[tauri::command]
+pub fn list_mics() -> Vec<String> {
+    audio::list_input_devices()
+}
+
+#[tauri::command]
+pub fn clear_history(state: SharedState<'_>) -> serde_json::Value {
+    let shared = state.inner().clone();
+    {
+        let mut items = shared.history.lock().unwrap();
+        history::clear(&mut items);
+    }
+    snapshot(&shared)
+}
+
+#[tauri::command]
+pub fn reset_pairing(state: SharedState<'_>) -> serde_json::Value {
+    let shared = state.inner().clone();
+    {
+        let mut cfg = shared.cfg.lock().unwrap();
+        cfg.pair_id = uuid::Uuid::new_v4().to_string();
+        cfg.pair_secret = lan::new_secret();
+        if let Err(e) = cfg.save() {
+            log::error(&format!("saving new pairing secret failed: {e:#}"));
+        }
+    }
+    lan::restart(&shared);
+    snapshot(&shared)
+}
+
+#[tauri::command]
+pub async fn retype(state: SharedState<'_>, text: String) -> Result<(), String> {
+    let shared = state.inner().clone();
+    let app = shared.app.clone();
+    // Get the settings window out of the way so the text lands in whatever the user
+    // was actually writing in.
+    if let Some(w) = app.get_webview_window(crate::settings_window::LABEL) {
+        let _ = w.hide();
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(320)).await;
+    let payload = text.clone();
+    let (richedit_direct, use_clipboard, restore_delay_ms) = {
+        let cfg = shared.cfg.lock().unwrap();
+        (
+            cfg.richedit_direct_insert,
+            cfg.is_clipboard_mode(),
+            cfg.clipboard_restore_delay_ms,
+        )
+    };
+    let sent = tokio::task::spawn_blocking(move || {
+        typer::type_text(&payload, richedit_direct, use_clipboard, restore_delay_ms)
+    })
+    .await
+    .unwrap_or(0);
+    if let Some(w) = app.get_webview_window(crate::settings_window::LABEL) {
+        let _ = w.show();
+    }
+    if sent == 0 {
+        return Err("没有窗口接收文字（目标窗口可能以更高权限运行）".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn begin_hotkey_capture() {
+    hotkey::begin_capture();
+}
+
+/// Opens a documentation / console link in the user's browser. Only http(s) is accepted so
+/// a page cannot hand us a `file:` or `shell:` target.
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    let url = url.trim();
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("只支持 http/https 链接".into());
+    }
+    log::info(&format!("opening {url} in the browser"));
+    winx::shell_open(url)
+}
+
+/// Switches between `dark` and `light`, persists it, and repaints both windows.
+#[tauri::command]
+pub fn set_theme(
+    app: tauri::AppHandle,
+    state: SharedState<'_>,
+    theme: String,
+) -> serde_json::Value {
+    let shared = state.inner().clone();
+    let normalized = match theme.as_str() {
+        "light" => "light",
+        _ => "dark",
+    };
+    {
+        let mut cfg = shared.cfg.lock().unwrap();
+        cfg.theme = normalized.to_string();
+        if let Err(e) = cfg.save() {
+            log::error(&format!("saving theme failed: {e:#}"));
+        }
+    }
+    log::info(&format!("theme set to {normalized}"));
+    crate::theme::apply(&app);
+    snapshot(&shared)
+}
+
+/// Runs the real post-processing over arbitrary text so the settings page can show what
+/// would actually be typed, without duplicating the rules in JavaScript.
+#[tauri::command]
+pub fn preview_postprocess(
+    text: String,
+    punctuation_to_space: bool,
+    remove_trailing_period: bool,
+) -> String {
+    crate::engine::postprocess(
+        &text,
+        crate::engine::TextRules {
+            punctuation_to_space,
+            remove_trailing_period,
+        },
+    )
+}
+
+#[tauri::command]
+pub fn open_settings(app: tauri::AppHandle) {
+    crate::settings_window::open(&app);
+}
+
+#[tauri::command]
+pub fn show_settings(app: tauri::AppHandle) {
+    crate::settings_window::reveal(&app);
+}
+
+#[tauri::command]
+pub fn open_log_folder() -> Result<(), String> {
+    let path = crate::config::data_dir();
+    std::process::Command::new("explorer")
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("打不开目录：{e}"))
+}
+
+fn settings_hwnd_raw(app: &tauri::AppHandle) -> isize {
+    app.get_webview_window(crate::settings_window::LABEL)
+        .map(|w| crate::overlay::hwnd_of(&w) as isize)
+        .unwrap_or(0)
+}
+
+#[tauri::command]
+pub async fn export_backup(
+    app: tauri::AppHandle,
+    state: SharedState<'_>,
+    options: ExportOptions,
+) -> Result<serde_json::Value, String> {
+    if !options.any() {
+        return Err("请至少勾选一项要导出的数据".into());
+    }
+    let shared = state.inner().clone();
+    let owner = settings_hwnd_raw(&app);
+    let path_opt = tokio::task::spawn_blocking(move || {
+        backup::pick_save_path(owner as windows_sys::Win32::Foundation::HWND)
+    })
+    .await
+    .map_err(|e| format!("打开保存对话框失败：{e}"))?;
+
+    let Some(path) = path_opt else {
+        return Ok(serde_json::json!({ "cancelled": true }));
+    };
+
+    let cfg = shared.cfg.lock().unwrap().clone();
+    let items = shared.history.lock().unwrap().clone();
+    let file = backup::build_backup(&cfg, &items, &options);
+    backup::write_backup(&path, &file)?;
+
+    let path_str = path.to_string_lossy().to_string();
+    log::info(&format!("exported backup to {path_str}"));
+    Ok(serde_json::json!({
+        "cancelled": false,
+        "path": path_str,
+    }))
+}
+
+#[tauri::command]
+pub async fn pick_backup_for_import(
+    app: tauri::AppHandle,
+) -> Result<serde_json::Value, String> {
+    let owner = settings_hwnd_raw(&app);
+    let path_opt = tokio::task::spawn_blocking(move || {
+        backup::pick_open_path(owner as windows_sys::Win32::Foundation::HWND)
+    })
+    .await
+    .map_err(|e| format!("打开文件对话框失败：{e}"))?;
+
+    let Some(path) = path_opt else {
+        return Ok(serde_json::json!({ "cancelled": true }));
+    };
+
+    let file = backup::read_backup(&path)?;
+    let preview = backup::preview_of(&path, &file);
+    Ok(serde_json::json!({
+        "cancelled": false,
+        "preview": preview,
+    }))
+}
+
+#[tauri::command]
+pub fn apply_backup(
+    app: tauri::AppHandle,
+    state: SharedState<'_>,
+    path: String,
+) -> Result<serde_json::Value, String> {
+    let shared = state.inner().clone();
+    let file = backup::read_backup(std::path::Path::new(&path))?;
+
+    let mut imported_parts: Vec<&'static str> = Vec::new();
+    let mut merged_history_count = 0usize;
+
+    let (
+        history_limit,
+        history_retention_days,
+        new_hotkey_vk,
+        theme_changed,
+        hotkey_changed,
+    ) = {
+        let mut cfg = shared.cfg.lock().unwrap();
+        let old_theme = cfg.theme.clone();
+        let old_hotkey = cfg.hotkey_vk;
+
+        if let Some(settings) = &file.settings {
+            settings.apply_to(&mut cfg);
+            imported_parts.push("应用设置");
+        }
+        if let Some(mut asr) = file.asr.clone() {
+            asr.migrate();
+            cfg.asr = asr;
+            imported_parts.push("AI 服务与 API Key");
+        }
+        if let Some(hotwords) = &file.hotwords {
+            cfg.hotwords = backup::clean_hotwords_list(hotwords);
+            imported_parts.push("自定义热词");
+        }
+
+        // Preserve machine-bound autostart & all phone-mic network/Bluetooth/pairing settings.
+        cfg.autostart = autostart::is_enabled();
+        cfg.ensure_secrets();
+        cfg.save().map_err(|e| format!("保存导入配置失败：{e:#}"))?;
+
+        let theme_changed = old_theme != cfg.theme;
+        let hotkey_changed = old_hotkey != cfg.hotkey_vk;
+        (
+            cfg.history_limit,
+            cfg.history_retention_days,
+            cfg.hotkey_vk,
+            theme_changed,
+            hotkey_changed,
+        )
+    };
+
+    if let Some(incoming_history) = file.history {
+        let mut items = shared.history.lock().unwrap();
+        merged_history_count =
+            history::merge(&mut items, incoming_history, history_limit, history_retention_days);
+        imported_parts.push("识别历史");
+    } else if file.settings.is_some() {
+        let mut items = shared.history.lock().unwrap();
+        history::prune(&mut items, history_limit, history_retention_days);
+    }
+
+    if hotkey_changed {
+        hotkey::set_hotkey(new_hotkey_vk);
+    }
+    if theme_changed {
+        crate::theme::apply(&app);
+    }
+
+    log::info(&format!(
+        "imported backup from {path} (parts={:?}, merged_history={merged_history_count})",
+        imported_parts
+    ));
+
+    Ok(serde_json::json!({
+        "state": snapshot(&shared),
+        "parts": imported_parts,
+        "merged_history": merged_history_count,
+    }))
+}
+
+#[tauri::command]
+pub fn quit_app(app: tauri::AppHandle, state: SharedState<'_>) {
+    state.inner().quitting.store(true, std::sync::atomic::Ordering::SeqCst);
+    log::info("quit requested from settings");
+    app.exit(0);
+}

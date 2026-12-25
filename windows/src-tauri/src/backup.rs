@@ -1,0 +1,287 @@
+//! Settings & history backup export / import with native Win32 file dialogs.
+//!
+//! Machine-bound fields (`autostart`, `lan_enabled`, `lan_port`, `lan_host`, `bt_enabled`,
+//! `pair_id`, `pair_secret`) are intentionally excluded from backups and preserved on import
+//! so moving between PCs never alters Windows scheduled tasks or phone-mic transport settings.
+
+use std::collections::HashSet;
+use std::mem::size_of;
+use std::path::{Path, PathBuf};
+use std::ptr::{null, null_mut};
+
+use serde::{Deserialize, Serialize};
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+    OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+};
+
+use crate::config::{AsrConfig, Config};
+use crate::history::HistoryItem;
+
+const BACKUP_FORMAT: &str = "tapsay-backup";
+const BACKUP_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExportOptions {
+    pub settings: bool,
+    pub asr: bool,
+    pub hotwords: bool,
+    pub history: bool,
+}
+
+impl ExportOptions {
+    pub fn any(&self) -> bool {
+        self.settings || self.asr || self.hotwords || self.history
+    }
+}
+
+/// Portable subset of `Config` (excludes machine-bound autostart and all phone-mic
+/// network/Bluetooth/pairing settings).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PortableSettings {
+    pub hotkey_vk: u32,
+    pub tap_threshold_ms: u64,
+    pub output_mode: String,
+    pub clipboard_restore_delay_ms: u64,
+    pub richedit_direct_insert: bool,
+    pub punctuation_to_space: bool,
+    pub remove_trailing_period: bool,
+    pub mic_device: String,
+    pub history_limit: usize,
+    pub history_retention_days: u32,
+    pub theme: String,
+}
+
+impl From<&Config> for PortableSettings {
+    fn from(cfg: &Config) -> Self {
+        Self {
+            hotkey_vk: cfg.hotkey_vk,
+            tap_threshold_ms: cfg.tap_threshold_ms,
+            output_mode: cfg.output_mode.clone(),
+            clipboard_restore_delay_ms: cfg.clipboard_restore_delay_ms,
+            richedit_direct_insert: cfg.richedit_direct_insert,
+            punctuation_to_space: cfg.punctuation_to_space,
+            remove_trailing_period: cfg.remove_trailing_period,
+            mic_device: cfg.mic_device.clone(),
+            history_limit: cfg.history_limit,
+            history_retention_days: cfg.history_retention_days,
+            theme: cfg.theme.clone(),
+        }
+    }
+}
+
+impl PortableSettings {
+    pub fn apply_to(&self, cfg: &mut Config) {
+        cfg.hotkey_vk = self.hotkey_vk;
+        cfg.tap_threshold_ms = self.tap_threshold_ms.clamp(80, 2000);
+        cfg.output_mode = if self.output_mode == "sendinput" {
+            "sendinput".into()
+        } else {
+            "clipboard".into()
+        };
+        cfg.clipboard_restore_delay_ms = self.clipboard_restore_delay_ms.min(2000);
+        cfg.richedit_direct_insert = self.richedit_direct_insert;
+        cfg.punctuation_to_space = self.punctuation_to_space;
+        cfg.remove_trailing_period = self.remove_trailing_period;
+        cfg.mic_device = self.mic_device.clone();
+        cfg.history_limit = self.history_limit.clamp(20, 5000);
+        cfg.history_retention_days = if matches!(self.history_retention_days, 0 | 7 | 30) {
+            self.history_retention_days
+        } else {
+            7
+        };
+        cfg.theme = if self.theme == "light" {
+            "light".into()
+        } else {
+            "dark".into()
+        };
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupFile {
+    pub format: String,
+    pub version: u32,
+    pub exported_at: String,
+    pub app_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings: Option<PortableSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asr: Option<AsrConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hotwords: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history: Option<Vec<HistoryItem>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BackupPreview {
+    pub path: String,
+    pub file_name: String,
+    pub exported_at: String,
+    pub app_version: String,
+    pub has_settings: bool,
+    pub has_asr: bool,
+    pub has_hotwords: bool,
+    pub hotwords_count: usize,
+    pub has_history: bool,
+    pub history_count: usize,
+}
+
+pub fn build_backup(cfg: &Config, history: &[HistoryItem], opts: &ExportOptions) -> BackupFile {
+    BackupFile {
+        format: BACKUP_FORMAT.into(),
+        version: BACKUP_VERSION,
+        exported_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        app_version: env!("CARGO_PKG_VERSION").into(),
+        settings: opts.settings.then(|| PortableSettings::from(cfg)),
+        asr: opts.asr.then(|| cfg.asr.clone()),
+        hotwords: opts.hotwords.then(|| cfg.clean_hotwords()),
+        history: opts.history.then(|| history.to_vec()),
+    }
+}
+
+pub fn write_backup(path: &Path, backup: &BackupFile) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(backup).map_err(|e| format!("序列化失败：{e}"))?;
+    std::fs::write(path, json).map_err(|e| format!("写入文件失败：{e}"))
+}
+
+pub fn read_backup(path: &Path) -> Result<BackupFile, String> {
+    let raw = std::fs::read_to_string(path).map_err(|e| format!("读取文件失败：{e}"))?;
+    let trimmed = raw.trim_start_matches('\u{feff}');
+    let backup: BackupFile =
+        serde_json::from_str(trimmed).map_err(|e| format!("备份文件格式无效：{e}"))?;
+    if backup.format != BACKUP_FORMAT {
+        return Err("不是有效的 TapSay 备份文件".into());
+    }
+    if backup.version == 0 || backup.version > BACKUP_VERSION {
+        return Err(format!("不支持的备份版本：v{}", backup.version));
+    }
+    if backup.settings.is_none()
+        && backup.asr.is_none()
+        && backup.hotwords.is_none()
+        && backup.history.is_none()
+    {
+        return Err("备份文件中不包含任何可导入的数据".into());
+    }
+    Ok(backup)
+}
+
+pub fn preview_of(path: &Path, backup: &BackupFile) -> BackupPreview {
+    let file_name = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string_lossy().to_string());
+    BackupPreview {
+        path: path.to_string_lossy().to_string(),
+        file_name,
+        exported_at: backup.exported_at.clone(),
+        app_version: backup.app_version.clone(),
+        has_settings: backup.settings.is_some(),
+        has_asr: backup.asr.is_some(),
+        has_hotwords: backup.hotwords.is_some(),
+        hotwords_count: backup.hotwords.as_ref().map(|v| v.len()).unwrap_or(0),
+        has_history: backup.history.is_some(),
+        history_count: backup.history.as_ref().map(|v| v.len()).unwrap_or(0),
+    }
+}
+
+pub fn clean_hotwords_list(words: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for w in words {
+        let t = w.trim();
+        if !t.is_empty() && seen.insert(t.to_string()) {
+            out.push(t.to_string());
+        }
+    }
+    out
+}
+
+fn wide_null(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn json_filter_wide() -> Vec<u16> {
+    let mut v: Vec<u16> = "TapSay 备份文件 (*.json)".encode_utf16().collect();
+    v.push(0);
+    v.extend("*.json".encode_utf16());
+    v.push(0);
+    v.extend("所有文件 (*.*)".encode_utf16());
+    v.push(0);
+    v.extend("*.*".encode_utf16());
+    v.push(0);
+    v.push(0);
+    v
+}
+
+/// Opens a native Win32 Save File dialog. Blocking; call off the async executor.
+pub fn pick_save_path(owner: HWND) -> Option<PathBuf> {
+    let default_name = format!(
+        "TapSay-backup-{}.json",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    );
+    let mut buf = vec![0u16; 4096];
+    let init: Vec<u16> = default_name.encode_utf16().collect();
+    let copy_len = init.len().min(buf.len() - 1);
+    buf[..copy_len].copy_from_slice(&init[..copy_len]);
+
+    let filter = json_filter_wide();
+    let title = wide_null("导出 TapSay 备份");
+    let def_ext = wide_null("json");
+
+    unsafe {
+        let mut ofn: OPENFILENAMEW = std::mem::zeroed();
+        ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        ofn.hwndOwner = owner;
+        ofn.lpstrFilter = filter.as_ptr();
+        ofn.nFilterIndex = 1;
+        ofn.lpstrFile = buf.as_mut_ptr();
+        ofn.nMaxFile = buf.len() as u32;
+        ofn.lpstrTitle = title.as_ptr();
+        ofn.lpstrDefExt = def_ext.as_ptr();
+        ofn.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
+
+        if GetSaveFileNameW(&mut ofn) == 0 {
+            return None;
+        }
+    }
+
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    if len == 0 {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+}
+
+/// Opens a native Win32 Open File dialog. Blocking; call off the async executor.
+pub fn pick_open_path(owner: HWND) -> Option<PathBuf> {
+    let mut buf = vec![0u16; 4096];
+    let filter = json_filter_wide();
+    let title = wide_null("选择 TapSay 备份文件");
+
+    unsafe {
+        let mut ofn: OPENFILENAMEW = std::mem::zeroed();
+        ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        ofn.hwndOwner = owner;
+        ofn.lpstrFilter = filter.as_ptr();
+        ofn.nFilterIndex = 1;
+        ofn.lpstrFile = buf.as_mut_ptr();
+        ofn.nMaxFile = buf.len() as u32;
+        ofn.lpstrTitle = title.as_ptr();
+        ofn.lpstrDefExt = null();
+        ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+        if GetOpenFileNameW(&mut ofn) == 0 {
+            return None;
+        }
+    }
+
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    if len == 0 {
+        return None;
+    }
+    let _ = null_mut::<std::ffi::c_void>();
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+}

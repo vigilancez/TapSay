@@ -1,0 +1,30 @@
+# Rust / Tauri
+windows/src-tauri/target/
+windows/src-tauri/gen/
+# 测试脚本产生的截图
+windows/tmp/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+*.apk
+*.aab
+
+# 杂项
+.vs/
+.DS_Store
+Thumbs.db
+shot*.png
+*.log
+
+# 打包产物（发布用二进制，不进版本库）
+dist/
+build-out/
+
+# 安卓发布签名（绝对不要提交）
+android/keystore/
+android/keystore.properties

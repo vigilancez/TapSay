@@ -1,0 +1,691 @@
+// Settings window logic. Plain DOM, no framework, no build step.
+const TITLE = {
+asr: ["识别服务", "豆包 / 千问 / 本地模型"],
+  recording: ["触发与录音", "热键、轻点判定与麦克风"],
+  text: ["文本处理", "标点、空白与识别热词"],
+  phone: ["手机麦克风", "把安卓手机当成无线麦克风"],
+  history: ["识别历史", "最近上屏的文字"],
+  backup: ["数据备份", "导出与导入应用设置、API Key、热词和历史"],
+  about: ["关于", "版本、权限与开机自启"],
+};
+
+/** Sample used by the "填示例" button: exercises replacement and number protection. */
+const PREVIEW_SAMPLE = "中午吃西红柿炒蛋还是红烧肉？顺便帮我带杯咖啡。";
+
+/** Theme button toggles between dark and light. */
+const THEME_CYCLE = ["dark", "light"];
+const THEME_LABEL = {
+  dark: "☾ 暗色",
+  light: "☀ 明亮",
+};
+let themeMode = "dark";
+
+function applyTheme(resolved) {
+  document.documentElement.dataset.theme = resolved === "light" ? "light" : "dark";
+}
+
+function renderThemeButton() {
+  const btn = $("btnTheme");
+  btn.textContent = THEME_LABEL[themeMode] || THEME_LABEL.dark;
+}
+
+const $ = (id) => document.getElementById(id);
+const api = window.__TAURI__;
+const invoke = (cmd, args) => api.core.invoke(cmd, args);
+
+// ------------------------------------------------------------------ title bar
+// The window is undecorated; these buttons and the drag region replace the native caption.
+const appWindow = api.window && api.window.getCurrentWindow ? api.window.getCurrentWindow() : null;
+
+if (appWindow) {
+  $("winMin").addEventListener("click", () => appWindow.minimize().catch(() => {}));
+  $("winMax").addEventListener("click", () => appWindow.toggleMaximize().catch(() => {}));
+  $("winClose").addEventListener("click", () => appWindow.close().catch(() => {}));
+
+  // Edge grips: the undecorated window does not resize by itself on Windows.
+  document.querySelectorAll(".rz").forEach((handle) => {
+    handle.addEventListener("mousedown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      appWindow.startResizeDragging(handle.dataset.dir).catch(() => {});
+    });
+  });
+} else {
+  document.querySelector(".titlebar").style.display = "none";
+}
+
+let state = null;
+let dirty = false;
+let saving = false;
+
+function toast(message, kind) {
+  const el = $("saveStatus");
+  el.textContent = message;
+  el.className = kind || "";
+  if (toast.timer) clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => {
+    el.textContent = "";
+    el.className = "";
+  }, 3200);
+}
+
+function markDirty() {
+  dirty = true;
+  $("btnSave").textContent = "保存 *";
+}
+
+// ------------------------------------------------------------------ painting
+
+function paintLan(cfg) {
+  const auto = state.lan_auto_host || "";
+  const addresses = state.lan_addresses || [];
+  const saved = cfg.lan_host || "";
+  const options = [
+    `<option value="">自动${auto ? `（${auto}）` : ""}</option>`,
+  ].concat(
+    addresses.map((a) => {
+      const named = a.name.toLowerCase();
+      const tag = a.kind === "tailscale" && !named.includes("tailscale")
+        ? " · Tailscale"
+        : a.kind === "other"
+          ? " · 其他"
+          : "";
+      return `<option value="${a.ip}">${a.ip}（${a.name}${tag}）</option>`;
+    }),
+  );
+  const select = $("lanAddress");
+  select.innerHTML = options.join("");
+  // A saved address whose interface has gone away falls back to "自动" in the UI as well.
+  select.value = addresses.some((a) => a.ip === saved) ? saved : "";
+  updateLanHint();
+}
+
+function updateLanHint() {
+  const value = $("lanAddress").value;
+  const tailscale = value.startsWith("100.");
+  $("lanAddressHint").textContent = tailscale
+    ? "手机需要登录同一个 tailnet（Tailscale）才能连上这个地址；切换后已配对的手机要重新扫码。"
+    : "手机需要和电脑在同一个 Wi-Fi；切换地址后已配对的手机需要重新扫码。保存后生效。";
+}
+
+function paintAsr(asr) {
+  const provider = asr.provider || "doubao";
+  document.querySelectorAll("#providerChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.provider === provider);
+  });
+  document.querySelectorAll(".provider-panel").forEach((panel) => {
+    panel.hidden = panel.dataset.for !== provider;
+  });
+
+  const doubao = asr.doubao || {};
+  $("doubaoKey").value = doubao.api_key || "";
+  $("doubaoResource").value = doubao.resource_id || "";
+  $("doubaoEndpoint").value = doubao.endpoint || "";
+
+  const qwen = asr.qwen || {};
+  $("qwenKey").value = qwen.api_key || "";
+  $("qwenWorkspace").value = qwen.workspace || "";
+  $("qwenRegion").value = qwen.region || "cn-beijing";
+  $("qwenModel").value = qwen.model || "";
+  $("qwenLanguage").value = qwen.language || "";
+  $("qwenVad").value = qwen.vad_model || "near_meeting_16k";
+  $("qwenSilence").value = qwen.max_sentence_silence || 800;
+  $("qwenKeepDialect").checked = !!qwen.keep_dialect;
+
+  const openai = asr.openai || {};
+  $("openaiBase").value = openai.base_url || "";
+  $("openaiKey").value = openai.api_key || "";
+  $("openaiModel").value = openai.model || "";
+  $("openaiLanguage").value = openai.language || "";
+}
+
+function paint() {
+  const cfg = state.config;
+  const rt = state.runtime;
+
+  paintAsr(cfg.asr);
+
+  $("hotkeyName").textContent = rt.hotkey_name;
+  $("hotkeyState").textContent = "触发键 " + rt.hotkey_name;
+  $("tapThreshold").value = cfg.tap_threshold_ms;
+  $("tapValue").textContent = cfg.tap_threshold_ms + " ms";
+  $("removePeriod").checked = !!cfg.remove_trailing_period;
+  $("punctToSpace").checked = !!cfg.punctuation_to_space;
+  $("richeditDirectInsert").checked = cfg.richedit_direct_insert !== false;
+  const restoreDelay = Number.isFinite(cfg.clipboard_restore_delay_ms)
+    ? cfg.clipboard_restore_delay_ms
+    : 200;
+  $("clipboardRestoreDelay").value = restoreDelay;
+  paintClipboardRestoreValue(restoreDelay);
+  paintOutputMode(cfg.output_mode);
+  syncPeriodToggle();
+  refreshPreview();
+
+  const mics = state.mics || [];
+  const current = cfg.mic_device || "";
+  const options = ['<option value="">系统默认麦克风</option>'].concat(
+    mics.map(
+      (name) =>
+        `<option value="${escapeAttr(name)}"${name === current ? " selected" : ""}>${escapeHtml(name)}</option>`
+    )
+  );
+  if (current && !mics.includes(current)) {
+    options.push(`<option value="${escapeAttr(current)}" selected>${escapeHtml(current)}（已不存在）</option>`);
+  }
+  $("micSelect").innerHTML = options.join("");
+
+  paintHotwords();
+
+  $("btEnabled").checked = !!cfg.bt_enabled;
+  const bt = state.bluetooth || {};
+  const btStatus = $("btStatus");
+  if (bt.error) {
+    btStatus.textContent = "启动失败：" + bt.error;
+    btStatus.className = "help error";
+  } else if (bt.active) {
+    btStatus.textContent = `蓝牙服务运行中（RFCOMM 通道 ${bt.channel}）。在手机端切到「蓝牙模式」并选择本机即可直连，无需扫码。`;
+    btStatus.className = "help";
+  } else {
+    btStatus.textContent =
+      "未启用。适合没有 Wi-Fi 或公司内网隔离的场景：先在 Windows 蓝牙设置里与手机配对，开启并保存后在手机端切到「蓝牙模式」即可直连。";
+    btStatus.className = "help";
+  }
+
+  $("lanEnabled").checked = !!cfg.lan_enabled;
+  $("lanPort").value = cfg.lan_port;
+  paintLan(cfg);
+  const pairing = state.pairing;
+  const qrBox = $("qrBox");
+  if (pairing.enabled && pairing.qr) {
+    qrBox.classList.remove("empty");
+    qrBox.innerHTML = pairing.qr;
+  } else {
+    qrBox.classList.add("empty");
+    qrBox.textContent = cfg.lan_enabled ? "配对服务未启动" : "未启用";
+  }
+  $("pairUrl").textContent = pairing.url || "—";
+  const lanError = $("lanError");
+  if (pairing.error) {
+    lanError.textContent = "启动失败：" + pairing.error;
+    lanError.className = "help error";
+  } else {
+    lanError.textContent = "端口被占用时会自动顺延；修改端口或开关后点保存生效。";
+    lanError.className = "help";
+  }
+  $("lanHost").textContent = pairing.host
+    ? `电脑局域网地址：${pairing.host}:${pairing.port}（也可通过 mDNS 自动发现）`
+    : "没有找到局域网地址，手机可能只能靠扫码里的 IP 连接。";
+
+  $("historyLimit").value = cfg.history_limit;
+  const retention = cfg.history_retention_days ?? 7;
+  $("historyRetention").value = [0, 7, 30].includes(retention) ? String(retention) : "7";
+  paintHistory();
+
+  $("verText").textContent = "TapSay " + rt.version;
+  themeMode = cfg.theme === "light" ? "light" : "dark";
+  renderThemeButton();
+  applyTheme(rt.theme);
+  $("adminText").textContent = rt.admin ? "管理员" : "普通用户（无法往管理员窗口打字）";
+  $("dataDir").textContent = rt.data_dir;
+  $("autostartToggle").checked = !!rt.autostart;
+
+  const adminState = $("adminState");
+  adminState.className = "state" + (rt.admin ? "" : " warn");
+  adminState.querySelector("span").textContent = rt.admin ? "管理员模式" : "普通权限运行";
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+}
+function escapeAttr(text) {
+  return escapeHtml(text);
+}
+
+function paintHotwords() {
+  const words = state.config.hotwords || [];
+  const box = $("hotwords");
+  if (!words.length) {
+    box.innerHTML = '<span class="help">还没有热词</span>';
+    return;
+  }
+  box.innerHTML = words
+    .map(
+      (word, index) =>
+        `<span class="chip">${escapeHtml(word)}<b data-index="${index}" title="删除">×</b></span>`
+    )
+    .join("");
+}
+
+function paintHistory() {
+  const items = state.history || [];
+  const box = $("historyList");
+  if (!items.length) {
+    box.innerHTML = '<div class="empty-state">还没有识别记录</div>';
+    return;
+  }
+  box.innerHTML = items
+    .map((item, index) => {
+      const badge = item.source === "phone" ? '<span class="badge phone">手机</span>' : '<span class="badge">电脑</span>';
+      const seconds = ((item.ms || 0) / 1000).toFixed(1);
+      return `<div class="hitem">
+        <div class="body">
+          <div class="meta">${badge}<span>${escapeHtml(item.at)}</span><span>${seconds}s</span></div>
+          <div class="text">${escapeHtml(item.text)}</div>
+        </div>
+        <button class="ghost" data-retype="${index}">重新上屏</button>
+      </div>`;
+    })
+    .join("");
+}
+
+// ------------------------------------------------------------------ events
+
+function selectTab(tab) {
+  if (!TITLE[tab]) return;
+  document.querySelectorAll("nav button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+  });
+  document.querySelectorAll(".pane").forEach((pane) => {
+    pane.classList.toggle("active", pane.id === "pane-" + tab);
+  });
+  const [title, hint] = TITLE[tab];
+  $("paneTitle").textContent = title;
+  $("paneHint").textContent = hint;
+}
+
+document.querySelectorAll("nav button").forEach((button) => {
+  button.addEventListener("click", () => selectTab(button.dataset.tab));
+});
+
+function onInput(id, apply) {
+  $(id).addEventListener("input", () => {
+    apply($(id).value);
+    markDirty();
+  });
+}
+function onToggle(id, apply) {
+  $(id).addEventListener("change", () => {
+    apply($(id).checked);
+    markDirty();
+  });
+}
+
+onInput("doubaoKey", (v) => (state.config.asr.doubao.api_key = v.trim()));
+onInput("doubaoResource", (v) => (state.config.asr.doubao.resource_id = v.trim()));
+onInput("doubaoEndpoint", (v) => (state.config.asr.doubao.endpoint = v.trim()));
+onInput("qwenKey", (v) => (state.config.asr.qwen.api_key = v.trim()));
+onInput("qwenWorkspace", (v) => (state.config.asr.qwen.workspace = v.trim()));
+onInput("qwenRegion", (v) => (state.config.asr.qwen.region = v.trim()));
+onInput("qwenModel", (v) => (state.config.asr.qwen.model = v.trim()));
+onInput("qwenLanguage", (v) => (state.config.asr.qwen.language = v.trim()));
+onInput("qwenVad", (v) => (state.config.asr.qwen.vad_model = v.trim()));
+onInput("qwenSilence", (v) => (state.config.asr.qwen.max_sentence_silence = Number(v) || 800));
+onToggle("qwenKeepDialect", (v) => (state.config.asr.qwen.keep_dialect = v));
+onInput("openaiBase", (v) => (state.config.asr.openai.base_url = v.trim()));
+onInput("openaiKey", (v) => (state.config.asr.openai.api_key = v.trim()));
+onInput("openaiModel", (v) => (state.config.asr.openai.model = v.trim()));
+onInput("openaiLanguage", (v) => (state.config.asr.openai.language = v.trim()));
+
+document.querySelectorAll("#providerChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.config.asr.provider = btn.dataset.provider;
+    paintAsr(state.config.asr);
+    markDirty();
+  });
+});
+
+document.querySelectorAll(".linkbtn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    invoke("open_url", { url: btn.dataset.url }).catch((error) => toast(String(error), "err"));
+  });
+});
+
+// Show / hide the API key fields. Only the input's type changes; the value is untouched.
+document.querySelectorAll(".secret .reveal").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const input = $(btn.dataset.target);
+    if (!input) return;
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    btn.classList.toggle("on", show);
+    btn.title = show ? "隐藏" : "显示明文";
+    btn.setAttribute("aria-label", btn.title);
+  });
+});
+
+onInput("tapThreshold", (v) => {
+  state.config.tap_threshold_ms = Number(v);
+  $("tapValue").textContent = v + " ms";
+});
+onToggle("removePeriod", (v) => {
+  state.config.remove_trailing_period = v;
+  schedulePreview();
+});
+onToggle("punctToSpace", (v) => {
+  state.config.punctuation_to_space = v;
+  syncPeriodToggle();
+  schedulePreview();
+});
+onToggle("richeditDirectInsert", (v) => {
+  state.config.richedit_direct_insert = v;
+});
+onInput("clipboardRestoreDelay", (v) => {
+  const ms = Number(v);
+  state.config.clipboard_restore_delay_ms = ms;
+  paintClipboardRestoreValue(ms);
+});
+
+function paintClipboardRestoreValue(ms) {
+  $("clipboardRestoreValue").textContent = ms <= 0 ? "不恢复" : ms + " ms";
+}
+
+function paintOutputMode(mode) {
+  const active = mode === "sendinput" ? "sendinput" : "clipboard";
+  const slider = $("outputModeSlider");
+  if (slider) {
+    slider.dataset.active = active;
+    slider.querySelectorAll("button").forEach((btn) => {
+      const on = btn.dataset.mode === active;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-checked", on ? "true" : "false");
+    });
+  }
+  const isClip = active === "clipboard";
+  $("clipboardOptions").hidden = !isClip;
+  $("sendinputOptions").hidden = isClip;
+}
+
+document.querySelectorAll("#outputModeSlider button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const mode = btn.dataset.mode === "sendinput" ? "sendinput" : "clipboard";
+    state.config.output_mode = mode;
+    paintOutputMode(mode);
+  });
+});
+
+// Turning sentence punctuation into spaces already removes a trailing full stop, so the
+// older switch has nothing left to do while the new one is on.
+function syncPeriodToggle() {
+  const replaced = $("punctToSpace").checked;
+  $("removePeriod").disabled = replaced;
+  $("removePeriodRow").classList.toggle("disabled", replaced);
+}
+
+// The preview calls the same Rust post-processing the dictation path uses, so the rules
+// live in exactly one place.
+let previewTimer = null;
+
+function schedulePreview() {
+  if (previewTimer) clearTimeout(previewTimer);
+  previewTimer = setTimeout(refreshPreview, 120);
+}
+
+async function refreshPreview() {
+  const out = $("previewOut");
+  const raw = $("previewIn") ? $("previewIn").value : "";
+  if (!raw) {
+    out.classList.add("empty");
+    out.textContent = "输入一句话，这里显示最终会打出的文字";
+    return;
+  }
+  try {
+    const result = await invoke("preview_postprocess", {
+      text: raw,
+      punctuationToSpace: $("punctToSpace").checked,
+      removeTrailingPeriod: $("removePeriod").checked,
+    });
+    out.classList.remove("empty");
+    out.textContent = result === "" ? "（空字符串）" : result;
+  } catch (error) {
+    out.classList.add("empty");
+    out.textContent = "预览失败：" + error;
+  }
+}
+
+$("previewIn").addEventListener("input", schedulePreview);
+$("btnSample").addEventListener("click", () => {
+  $("previewIn").value = PREVIEW_SAMPLE;
+  refreshPreview();
+});
+
+$("btnTheme").addEventListener("click", async () => {
+  const next = (THEME_CYCLE.indexOf(themeMode) + 1) % THEME_CYCLE.length;
+  themeMode = THEME_CYCLE[next];
+  renderThemeButton();
+  try {
+    state = await invoke("set_theme", { theme: themeMode });
+    applyTheme(state.runtime.theme);
+  } catch (error) {
+    toast(String(error), "err");
+  }
+});
+
+api.event.listen("tapsay://theme", (event) => applyTheme(event.payload));
+$("micSelect").addEventListener("change", () => {
+  state.config.mic_device = $("micSelect").value;
+  markDirty();
+});
+
+onToggle("btEnabled", (v) => (state.config.bt_enabled = v));
+onToggle("lanEnabled", (v) => (state.config.lan_enabled = v));
+onInput("lanPort", (v) => (state.config.lan_port = Number(v) || 47654));
+$("lanAddress").addEventListener("change", () => {
+  state.config.lan_host = $("lanAddress").value;
+  updateLanHint();
+  markDirty();
+});
+onInput("historyLimit", (v) => (state.config.history_limit = Number(v) || 200));
+$("historyRetention").addEventListener("change", () => {
+  state.config.history_retention_days = Number($("historyRetention").value);
+  markDirty();
+});
+onToggle("autostartToggle", (v) => (state.config.autostart = v));
+
+$("hotwordInput").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  const input = $("hotwordInput");
+  const word = input.value.trim();
+  if (!word) return;
+  state.config.hotwords = state.config.hotwords || [];
+  if (!state.config.hotwords.includes(word)) {
+    state.config.hotwords.push(word);
+    paintHotwords();
+    markDirty();
+  }
+  input.value = "";
+});
+
+$("hotwords").addEventListener("click", (event) => {
+  const index = event.target.dataset && event.target.dataset.index;
+  if (index === undefined) return;
+  state.config.hotwords.splice(Number(index), 1);
+  paintHotwords();
+  markDirty();
+});
+
+$("btnHotkey").addEventListener("click", async () => {
+  $("btnHotkey").textContent = "按下新键…";
+  try {
+    await invoke("begin_hotkey_capture");
+  } catch (e) {
+    toast(String(e), "err");
+  }
+});
+
+$("btnSave").addEventListener("click", save);
+
+async function save() {
+  if (saving) return;
+  saving = true;
+  $("btnSave").textContent = "保存中…";
+  try {
+    state = await invoke("save_config", { config: state.config });
+    dirty = false;
+    paint();
+    toast("已保存", "ok");
+  } catch (error) {
+    toast(String(error), "err");
+  } finally {
+    saving = false;
+    $("btnSave").textContent = dirty ? "保存 *" : "保存";
+  }
+}
+
+$("btnClearHistory").addEventListener("click", async () => {
+  state = await invoke("clear_history");
+  paintHistory();
+  toast("历史已清空", "ok");
+});
+
+// ------------------------------------------------------------------ backup
+let pendingImportPath = null;
+
+function clearImportPreview() {
+  pendingImportPath = null;
+  const box = $("importPreview");
+  if (box) box.hidden = true;
+}
+
+$("btnExportBackup").addEventListener("click", async () => {
+  const options = {
+    settings: $("expSettings").checked,
+    asr: $("expAsr").checked,
+    hotwords: $("expHotwords").checked,
+    history: $("expHistory").checked,
+  };
+  if (!options.settings && !options.asr && !options.hotwords && !options.history) {
+    toast("请至少勾选一项要导出的数据", "err");
+    return;
+  }
+  const btn = $("btnExportBackup");
+  btn.disabled = true;
+  try {
+    const res = await invoke("export_backup", { options });
+    if (res && !res.cancelled) {
+      toast("备份已导出", "ok");
+    }
+  } catch (error) {
+    toast(String(error), "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("btnPickBackup").addEventListener("click", async () => {
+  const btn = $("btnPickBackup");
+  btn.disabled = true;
+  try {
+    const res = await invoke("pick_backup_for_import");
+    if (!res || res.cancelled || !res.preview) return;
+    const p = res.preview;
+    pendingImportPath = p.path;
+    $("impFileName").textContent = p.file_name || p.path;
+    $("impExportedAt").textContent = p.exported_at
+      ? `${p.exported_at}（v${p.app_version || "?"}）`
+      : "—";
+    const parts = [];
+    if (p.has_settings) parts.push("应用设置");
+    if (p.has_asr) parts.push("AI 服务与 API Key");
+    if (p.has_hotwords) parts.push(`自定义热词（${p.hotwords_count} 条）`);
+    if (p.has_history) parts.push(`识别历史（${p.history_count} 条，将合并去重）`);
+    $("impModules").textContent = parts.join("、") || "无";
+    $("importPreview").hidden = false;
+  } catch (error) {
+    clearImportPreview();
+    toast(String(error), "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("btnCancelImport").addEventListener("click", () => {
+  clearImportPreview();
+});
+
+$("btnConfirmImport").addEventListener("click", async () => {
+  if (!pendingImportPath) return;
+  const btn = $("btnConfirmImport");
+  btn.disabled = true;
+  try {
+    const res = await invoke("apply_backup", { path: pendingImportPath });
+    if (res && res.state) {
+      state = res.state;
+      dirty = false;
+      $("btnSave").textContent = "保存";
+      paint();
+      applyTheme(state.runtime.theme);
+      themeMode = state.config.theme === "light" ? "light" : "dark";
+      renderThemeButton();
+    }
+    clearImportPreview();
+    const parts = (res && res.parts ? res.parts : []).join("、");
+    toast(parts ? `已导入：${parts}` : "导入完成", "ok");
+  } catch (error) {
+    toast(String(error), "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("historyList").addEventListener("click", async (event) => {
+  const index = event.target.dataset && event.target.dataset.retype;
+  if (index === undefined) return;
+  const item = state.history[Number(index)];
+  if (!item) return;
+  try {
+    await invoke("retype", { text: item.text });
+  } catch (error) {
+    toast(String(error), "err");
+  }
+});
+
+let resetArmed = false;
+$("btnResetPair").addEventListener("click", async () => {
+  if (!resetArmed) {
+    resetArmed = true;
+    $("btnResetPair").textContent = "再点一次确认重置";
+    setTimeout(() => {
+      resetArmed = false;
+      $("btnResetPair").textContent = "重新生成配对密钥";
+    }, 4000);
+    return;
+  }
+  resetArmed = false;
+  $("btnResetPair").textContent = "重新生成配对密钥";
+  state = await invoke("reset_pairing");
+  paint();
+  toast("已重新生成，请用手机重新扫码", "ok");
+});
+
+$("btnOpenData").addEventListener("click", () => invoke("open_log_folder").catch((e) => toast(String(e), "err")));
+$("btnQuit").addEventListener("click", () => invoke("quit_app"));
+
+api.event.listen("tapsay://hotkey", (event) => {
+  const payload = event.payload || {};
+  $("btnHotkey").textContent = "修改";
+  if (payload.vk) {
+    state.config.hotkey_vk = payload.vk;
+    state.runtime.hotkey_name = payload.name;
+    $("hotkeyName").textContent = payload.name;
+    $("hotkeyState").textContent = "触发键 " + payload.name;
+    toast("触发键已改为 " + payload.name, "ok");
+  }
+});
+
+// ------------------------------------------------------------------ boot
+
+(async function boot() {
+  try {
+    state = await invoke("get_state");
+    paint();
+    if (state.runtime && state.runtime.asr_configured === false) {
+      selectTab("asr");
+    } else {
+      selectTab("history");
+    }
+  } catch (error) {
+    toast("读取配置失败：" + error, "err");
+  } finally {
+    requestAnimationFrame(() => invoke("show_settings").catch(() => {}));
+  }
+})();
