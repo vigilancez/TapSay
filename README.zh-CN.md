@@ -1,0 +1,48 @@
+<div align="center">
+  <img src="docs/icon.png" alt="TapSay" width="84" />
+  <h1>TapSay</h1>
+  <p><strong>轻量语音输入工具 · Windows 桌面端 &amp; 安卓无线麦克风</strong></p>
+  <p>可用电脑端的麦克风直接输入，也可以通过局域网、Tailscale 或蓝牙把手机变成无线麦克风输入。</p>
+  <p>
+    <a href="https://vigilancez.github.io/TapSay/"><strong>官方网站</strong></a> ·
+    <a href="https://github.com/vigilancez/TapSay/releases/latest"><strong>下载 v1.0.0</strong></a> ·
+    <a href="README.md">English</a> | <strong>简体中文</strong>
+  </p>
+</div>
+
+<p align="center">
+  <img src="docs/desktop.png" alt="TapSay Windows 桌面端" width="66%" />
+  &nbsp;&nbsp;
+  <img src="docs/mobile.png" alt="TapSay Android 手机端" width="23%" />
+</p>
+
+## 核心特性
+
+- **双上屏模式**：设置页滑块一键切换 **剪贴板粘贴（默认）**（写入时标记不进 Win+V 历史与云同步，粘贴后按设定延迟恢复原文本，完美兼容 **RDP 远程桌面**）与 **模拟键盘（SendInput）**（完全不碰剪贴板，本地记事本自动走 `EM_REPLACESEL`）。
+- **三套识别服务**：支持 **豆包流式识别**（火山引擎）、**千问 Qwen-ASR**（阿里云百炼流式）以及 **本地 / OpenAI 兼容** 接口，各自独立保存凭证。
+- **按住说话 / 轻点锁定**：默认右 `Alt` 触发（可自定义任意键），轻点锁定长段口述，按 `Esc` 取消；悬浮条实时显示字幕，不抢焦点且鼠标穿透。
+- **安卓手机无线麦 &amp; 输入法直发**：一台电脑同时保存 **局域网 Wi-Fi**（扫码配对 + mDNS + AES-256-GCM 加密）、**Tailscale** 与 **经典蓝牙 RFCOMM**（免扫码离线可用），主屏合并为一个按钮，长按切换通道；左滑可直接用手机输入法发文字上屏。
+- **识别历史、后处理与数据备份**：点击托盘默认直达识别历史；内置自定义热词、标点处理，支持一键导出/导入设置与密钥（自动排除本机网络与蓝牙配置）。
+
+## 下载
+
+前往 [GitHub Releases](https://github.com/vigilancez/TapSay/releases/latest) 获取最新版本：
+
+| 平台 | 文件 | 说明 |
+| --- | --- | --- |
+| Windows (64 位) | `TapSay-1.0.0-win64-setup.exe` | 标准安装版（支持开始菜单/桌面快捷方式与卸载） |
+| Windows (64 位) | `TapSay-1.0.0-win64.exe` | 单文件绿色版，无需安装双击即用 |
+| Android 8.0+ | `TapSayMic-1.0.0.apk` | 签名 Release 版，无线麦克风与手机输入法直发 |
+
+## 快速上手
+
+1. 运行 Windows 端 **TapSay**，在「识别服务」中填入豆包、千问或本地 OpenAI 兼容服务的 API Key。
+2. 在任意软件中按住右 `Alt` 说话，松开后文字直接落到光标处。
+3. *（可选）* 在「手机麦克风」中开启网络连接或蓝牙，使用安卓端扫码或系统蓝牙配对即可开用。
+
+## 技术栈与文档
+
+Windows 端基于 **Rust + Tauri v2** 原生构建，Android 端基于 **Kotlin + Jetpack Compose** 构建。
+
+- 架构与设计文档：[tapsay_design.md](tapsay_design.md)
+- 手机通信协议：[docs/protocol.md](docs/protocol.md)
