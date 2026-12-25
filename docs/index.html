@@ -1,0 +1,1786 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TapSay — Windows 轻量语音输入工具 &amp; 安卓无线麦克风</title>
+  <meta name="description" content="TapSay 是开源免费的 Windows 轻量语音输入工具：支持电脑麦克风直接语音转文字，或通过局域网、Tailscale、经典蓝牙把安卓手机变成无线麦克风，隐身剪贴板模式完美兼容 RDP 远程桌面。" />
+  <meta name="keywords" content="TapSay,Windows 语音输入,语音转文字,RDP 远程桌面语音输入,手机当电脑麦克风,无线麦克风,蓝牙麦克风,Tailscale,豆包语音识别,千问 ASR,开源语音输入法,voice input,speech to text" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0a0c10" />
+  <link rel="canonical" href="https://vigilancez.github.io/TapSay/" />
+  <link rel="icon" type="image/png" href="./icon.png" />
+
+  <!-- Open Graph / Social Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="TapSay" />
+  <meta property="og:title" content="TapSay — Windows 轻量语音输入工具 &amp; 安卓无线麦克风" />
+  <meta property="og:description" content="可用电脑端麦克风直接语音输入，也可通过局域网、Tailscale 或经典蓝牙把安卓手机变成无线麦克风，支持隐身剪贴板粘贴（兼容 RDP）与模拟键盘双模式。" />
+  <meta property="og:url" content="https://vigilancez.github.io/TapSay/" />
+  <meta property="og:image" content="https://vigilancez.github.io/TapSay/desktop.png" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:locale:alternate" content="en_US" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="TapSay — Lightweight Voice Input for Windows &amp; Android" />
+  <meta name="twitter:description" content="Speak directly with your PC microphone, or turn your Android phone into a wireless mic over LAN, Tailscale, or Bluetooth. Free &amp; open source." />
+  <meta name="twitter:image" content="https://vigilancez.github.io/TapSay/desktop.png" />
+
+  <!-- Schema.org SoftwareApplication Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "TapSay",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows 10, Windows 11, Android 8.0+",
+    "softwareVersion": "1.0.0",
+    "url": "https://vigilancez.github.io/TapSay/",
+    "downloadUrl": "https://github.com/vigilancez/TapSay/releases/tag/v1.0.0",
+    "screenshot": [
+      "https://vigilancez.github.io/TapSay/desktop.png",
+      "https://vigilancez.github.io/TapSay/mobile.png"
+    ],
+    "description": "开源免费的 Windows 轻量语音输入工具，支持隐身剪贴板粘贴（兼容 RDP 远程桌面）与模拟键盘双模式，以及安卓手机局域网、Tailscale、经典蓝牙无线麦克风与输入法直发。",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #0a0c10;
+      --bg-elev: #11151d;
+      --bg-card: rgba(20, 25, 35, 0.72);
+      --bg-card-solid: #141923;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #eef2f8;
+      --text-muted: #94a0b8;
+      --text-soft: #66738c;
+      --accent: #6da8ff;
+      --accent-strong: #4c8dff;
+      --accent-soft: rgba(109, 168, 255, 0.14);
+      --accent-glow: rgba(76, 141, 255, 0.24);
+      --green: #4ade80;
+      --green-soft: rgba(74, 222, 128, 0.14);
+      --amber: #fbbf24;
+      --red: #f87171;
+      --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.45);
+      --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.32);
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --radius-sm: 10px;
+      --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+      --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+    }
+
+    [data-theme="light"] {
+      --bg: #f6f8fc;
+      --bg-elev: #ffffff;
+      --bg-card: rgba(255, 255, 255, 0.86);
+      --bg-card-solid: #ffffff;
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-soft: #64748b;
+      --accent: #2563eb;
+      --accent-strong: #1d4ed8;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --accent-glow: rgba(37, 99, 235, 0.16);
+      --green: #16a34a;
+      --green-soft: rgba(22, 163, 74, 0.12);
+      --amber: #d97706;
+      --red: #dc2626;
+      --shadow-lg: 0 24px 60px rgba(15, 23, 42, 0.10);
+      --shadow-md: 0 10px 26px rgba(15, 23, 42, 0.07);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      overflow-x: hidden;
+      transition: background 0.25s ease, color 0.25s ease;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Subtle ambient backdrop */
+    .ambient {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: -1;
+      overflow: hidden;
+    }
+    .ambient::before,
+    .ambient::after {
+      content: "";
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(110px);
+      opacity: 0.55;
+    }
+    .ambient::before {
+      width: 620px;
+      height: 420px;
+      top: -160px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: radial-gradient(circle, var(--accent-glow), transparent 70%);
+    }
+    .ambient::after {
+      width: 480px;
+      height: 360px;
+      bottom: -140px;
+      right: -80px;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.14), transparent 70%);
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+
+    .container {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header / Navbar */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      background: color-mix(in srgb, var(--bg) 78%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+    }
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      letter-spacing: 0.02em;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+    .nav-links a { transition: color 0.18s; }
+    .nav-links a:hover { color: var(--text); }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .icon-pill {
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.18s, color 0.18s, background 0.18s;
+    }
+    .icon-pill:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-weight: 600;
+      border-radius: 11px;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.18s ease, border-color 0.18s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: var(--accent-strong);
+      color: #ffffff;
+      padding: 12px 22px;
+      font-size: 15px;
+      box-shadow: 0 8px 24px var(--accent-glow);
+    }
+    .btn-primary:hover {
+      background: var(--accent);
+      box-shadow: 0 10px 30px var(--accent-glow);
+    }
+    .btn-secondary {
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      padding: 12px 20px;
+      font-size: 15px;
+    }
+    .btn-secondary:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .btn-sm {
+      padding: 7px 14px;
+      font-size: 13px;
+      border-radius: 9px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 48px;
+      text-align: center;
+    }
+    .hero-showcase-row {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 34px;
+    }
+    .hero-side {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      perspective: 1400px;
+    }
+    .hero-side-left {
+      flex: 1 1 700px;
+      max-width: 760px;
+    }
+    .hero-side-right {
+      flex: 0 0 255px;
+      max-width: 265px;
+    }
+    .side-caption {
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--text-soft);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .side-caption::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    /* Left & Right Showcase Frames: tilted + gentle floating */
+    .showcase-card {
+      width: 100%;
+      border-radius: 18px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card-solid);
+      box-shadow: 0 28px 68px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.04);
+      overflow: hidden;
+      will-change: transform;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.45s ease;
+    }
+    .showcase-desktop {
+      transform: rotateY(9deg) rotateX(3deg) rotateZ(-0.8deg);
+      animation: floatDesktop 6.2s ease-in-out infinite;
+    }
+    .showcase-mobile {
+      border-radius: 30px;
+      border-width: 2px;
+      transform: rotateY(-11deg) rotateX(3deg) rotateZ(1.4deg);
+      animation: floatMobile 5.6s ease-in-out -2.2s infinite;
+    }
+    .showcase-desktop:hover,
+    .showcase-mobile:hover {
+      animation-play-state: paused;
+      transform: rotateY(0deg) rotateX(0deg) rotateZ(0deg) translateY(-6px) scale(1.018);
+      border-color: color-mix(in srgb, var(--accent) 58%, var(--border-strong));
+      box-shadow: 0 34px 84px rgba(0, 0, 0, 0.58), 0 0 32px var(--accent-glow);
+    }
+    @keyframes floatDesktop {
+      0%, 100% { transform: rotateY(9deg) rotateX(3deg) rotateZ(-0.8deg) translateY(0px); }
+      50%      { transform: rotateY(8deg) rotateX(4deg) rotateZ(-0.5deg) translateY(-9px); }
+    }
+    @keyframes floatMobile {
+      0%, 100% { transform: rotateY(-11deg) rotateX(3deg) rotateZ(1.4deg) translateY(0px); }
+      50%      { transform: rotateY(-9.5deg) rotateX(4deg) rotateZ(1.0deg) translateY(-11px); }
+    }
+    .showcase-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: zoom-in;
+    }
+
+    /* Lightbox for real screenshots */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(0, 0, 0, 0.82);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 92vw;
+      max-height: 90vh;
+      border-radius: 16px;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 22px;
+    }
+    .hero-badge .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+    .hero h1 {
+      font-size: clamp(36px, 6vw, 60px);
+      line-height: 1.12;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      max-width: 820px;
+      margin: 0 auto 18px;
+    }
+    .hero h1 .grad {
+      background: linear-gradient(120deg, var(--text) 15%, var(--accent) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero-sub {
+      font-size: clamp(16px, 2vw, 19px);
+      color: var(--text-muted);
+      max-width: 660px;
+      margin: 0 auto 30px;
+    }
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 48px;
+    }
+
+    /* Interactive Desktop Demo Stage */
+    .stage-wrap {
+      max-width: 860px;
+      margin: 0 auto;
+      text-align: left;
+    }
+    .stage-window {
+      position: relative;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card-solid);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+    .stage-titlebar {
+      height: 42px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-soft);
+      background: color-mix(in srgb, var(--bg-elev) 70%, var(--bg));
+    }
+    .win-dots {
+      display: flex;
+      gap: 7px;
+    }
+    .win-dots span {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--border-strong);
+    }
+    .stage-body {
+      padding: 28px 28px 110px;
+      min-height: 270px;
+      position: relative;
+      font-size: 16px;
+    }
+    .editor-label {
+      font-size: 12px;
+      font-family: var(--font-mono);
+      color: var(--text-soft);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .editor-content {
+      min-height: 112px;
+      font-size: 17px;
+      line-height: 1.75;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .caret {
+      display: inline-block;
+      width: 2px;
+      height: 1.15em;
+      background: var(--accent);
+      vertical-align: -0.18em;
+      margin-left: 2px;
+      animation: blink 1s steps(2, start) infinite;
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    /* Floating Overlay Pill inside Demo */
+    .overlay-pill {
+      position: absolute;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%) translateY(10px);
+      opacity: 0.45;
+      min-width: 280px;
+      max-width: calc(100% - 40px);
+      padding: 11px 18px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: color-mix(in srgb, var(--bg-elev) 92%, transparent);
+      backdrop-filter: blur(18px);
+      box-shadow: var(--shadow-md);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transition: transform 0.22s ease, opacity 0.22s ease, border-color 0.22s ease;
+    }
+    .overlay-pill.active {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+      border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+    }
+    .wave {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+    .wave span {
+      width: 3px;
+      height: 5px;
+      border-radius: 99px;
+      background: var(--accent);
+      transition: height 0.15s ease;
+    }
+    .overlay-pill.active .wave span {
+      animation: wavePulse 0.8s ease-in-out infinite;
+    }
+    .overlay-pill.active .wave span:nth-child(2) { animation-delay: 0.12s; }
+    .overlay-pill.active .wave span:nth-child(3) { animation-delay: 0.24s; }
+    .overlay-pill.active .wave span:nth-child(4) { animation-delay: 0.36s; }
+    .overlay-pill.active .wave span:nth-child(5) { animation-delay: 0.18s; }
+    @keyframes wavePulse {
+      0%, 100% { height: 5px; opacity: 0.55; }
+      50% { height: 18px; opacity: 1; }
+    }
+    .overlay-text {
+      font-size: 14px;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .overlay-tag {
+      margin-left: auto;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .stage-controls {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+    .demo-hold-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 18px;
+      border-radius: 11px;
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+      color: var(--accent);
+      font-weight: 600;
+      font-size: 14px;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: background 0.15s, transform 0.12s, color 0.15s;
+    }
+    .demo-hold-btn.recording {
+      background: var(--accent-strong);
+      color: #fff;
+      transform: scale(0.98);
+    }
+    .kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elev);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text);
+    }
+    .demo-hint {
+      font-size: 13px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Section Headings */
+    section {
+      padding: 72px 0;
+    }
+    .sec-head {
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto 44px;
+    }
+    .sec-eyebrow {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+    .sec-head h2 {
+      font-size: clamp(26px, 4vw, 38px);
+      line-height: 1.2;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin-bottom: 12px;
+    }
+    .sec-head p {
+      font-size: 16px;
+      color: var(--text-muted);
+    }
+
+    /* Bento Grid */
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 18px;
+    }
+    .card {
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      backdrop-filter: blur(12px);
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+    .card:hover {
+      border-color: var(--border-strong);
+    }
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+    .span-6 { grid-column: span 6; }
+    .span-4 { grid-column: span 4; }
+    .span-12 { grid-column: span 12; }
+
+    .card-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .card h3 {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+    .card p {
+      font-size: 14.5px;
+      color: var(--text-muted);
+    }
+
+    /* Dual Output Mode Interactive Switcher */
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      position: relative;
+      margin-top: 4px;
+    }
+    .mode-btn {
+      padding: 9px 12px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      transition: background 0.2s, color 0.2s;
+    }
+    .mode-btn.active {
+      background: var(--bg-elev);
+      color: var(--text);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+    }
+    .mode-detail {
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 13.5px;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .mode-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip {
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text-muted);
+    }
+    .chip.ok {
+      border-color: color-mix(in srgb, var(--green) 40%, transparent);
+      background: var(--green-soft);
+      color: var(--green);
+    }
+
+    /* ASR Providers */
+    .provider-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .provider-item {
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .provider-item strong {
+      font-size: 14px;
+      display: block;
+    }
+    .provider-item span {
+      font-size: 12.5px;
+      color: var(--text-soft);
+    }
+    .pill-mini {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    /* Phone Companion Interactive Mock */
+    .companion-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 28px;
+      align-items: center;
+    }
+    .phone-frame {
+      max-width: 310px;
+      width: 100%;
+      margin: 0 auto;
+      border-radius: 32px;
+      border: 2px solid var(--border-strong);
+      background: #0d1117;
+      color: #eef2f8;
+      padding: 18px 18px 20px;
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    [data-theme="light"] .phone-frame {
+      background: #111827;
+      color: #f8fafc;
+    }
+    .phone-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .phone-dev-tabs {
+      display: flex;
+      gap: 6px;
+    }
+    .phone-dev-btn {
+      padding: 6px 11px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.08);
+      color: #94a3b8;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.18s, color 0.18s;
+    }
+    .phone-dev-btn.active {
+      background: #1d4ed8;
+      color: #ffffff;
+    }
+    .phone-status {
+      align-self: center;
+      padding: 5px 14px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #4ade80;
+      background: rgba(74, 222, 128, 0.12);
+      border: 1px solid rgba(74, 222, 128, 0.32);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .phone-status::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #4ade80;
+    }
+    .phone-mic-area {
+      min-height: 170px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+    .phone-mic-circle {
+      width: 126px;
+      height: 126px;
+      border-radius: 50%;
+      background: #9ec5ff;
+      color: #0b2247;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 16px;
+      box-shadow: 0 12px 28px rgba(76, 141, 255, 0.35);
+    }
+    .phone-mic-circle small {
+      font-size: 11px;
+      font-weight: 500;
+      opacity: 0.78;
+      margin-top: 2px;
+    }
+    .phone-ime-box {
+      width: 100%;
+      min-height: 126px;
+      border-radius: 14px;
+      border: 1px solid rgba(158, 197, 255, 0.45);
+      background: rgba(255, 255, 255, 0.04);
+      padding: 12px;
+      font-size: 13px;
+      color: #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .phone-ime-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+    .phone-ime-btn {
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: #3b82f6;
+      color: #fff;
+    }
+    .phone-pager {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .phone-page-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      color: #94a3b8;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .phone-page-pill.active {
+      color: #fff;
+      border-color: #60a5fa;
+      background: rgba(59, 130, 246, 0.25);
+    }
+
+    .channel-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .channel-card {
+      padding: 16px 18px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      text-align: left;
+      transition: border-color 0.18s, background 0.18s;
+    }
+    .channel-card.active {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg-card));
+    }
+    .channel-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+    .channel-card-top strong {
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .channel-card p {
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    /* Steps / Architecture */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .step-card {
+      padding: 24px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+    .step-card h3 {
+      font-size: 17px;
+      margin-bottom: 8px;
+    }
+    .step-card p {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    /* Download Section */
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .dl-card {
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .dl-card.featured {
+      border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+      background: linear-gradient(180deg, color-mix(in srgb, var(--accent-soft) 55%, var(--bg-card)), var(--bg-card));
+    }
+    .dl-meta {
+      font-size: 12.5px;
+      font-family: var(--font-mono);
+      color: var(--text-soft);
+    }
+    .dl-card .btn {
+      margin-top: auto;
+      width: 100%;
+    }
+    .dl-footer {
+      margin-top: 22px;
+      text-align: center;
+      font-size: 13.5px;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 18px;
+    }
+    .dl-footer a {
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0 48px;
+      color: var(--text-soft);
+      font-size: 13.5px;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .footer-links {
+      display: flex;
+      gap: 18px;
+    }
+    .footer-links a:hover { color: var(--text); }
+
+    /* Responsive */
+    @media (max-width: 900px) {
+      .nav-links { display: none; }
+      .span-7, .span-5, .span-6, .span-4 { grid-column: span 12; }
+      .companion-grid, .steps-grid, .dl-grid { grid-template-columns: 1fr; }
+      .hero-showcase-row { flex-direction: column; gap: 28px; }
+      .hero-side-left, .hero-side-right { flex: none; width: 100%; }
+      .hero-side-right { max-width: 280px; }
+      .showcase-desktop, .showcase-mobile { animation: none; transform: none; }
+      .hero { padding: 48px 0 36px; }
+      section { padding: 52px 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient"></div>
+
+  <!-- Navbar -->
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#">
+        <img src="./icon.png" alt="TapSay" />
+        <span>TapSay</span>
+        <span class="brand-tag">v1.0.0</span>
+      </a>
+
+      <nav class="nav-links">
+        <a href="#features" data-i18n="nav.features">核心特性</a>
+        <a href="#companion" data-i18n="nav.companion">手机无线麦</a>
+        <a href="#workflow" data-i18n="nav.workflow">工作原理</a>
+        <a href="#download" data-i18n="nav.download">下载</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="langToggle" class="icon-pill" type="button" title="Switch Language">EN</button>
+        <button id="themeToggle" class="icon-pill" type="button" title="Toggle Theme">
+          <span id="themeIcon">☀</span>
+          <span id="themeLabel" data-i18n="nav.themeLight">浅色</span>
+        </button>
+        <a class="btn btn-primary btn-sm" href="#download" data-i18n="nav.getApp">立即下载</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-badge">
+          <span class="dot"></span>
+          <span data-i18n="hero.badge">Rust + Tauri 原生桌面 · Windows 10/11 &amp; Android</span>
+        </div>
+
+        <h1>
+          <span class="grad" data-i18n="hero.title1">轻量语音输入工具</span>
+        </h1>
+
+        <p class="hero-sub" data-i18n="hero.sub">
+          可用电脑端的麦克风直接输入，也可以通过局域网、Tailscale 或蓝牙把手机变成无线麦克风输入
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#download">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span data-i18n="hero.ctaDownload">下载 v1.0.0</span>
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/vigilancez/TapSay" target="_blank" rel="noopener">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
+            <span data-i18n="hero.ctaGithub">查看 GitHub 源码</span>
+          </a>
+        </div>
+
+        <!-- Centered Product Showcase: Desktop + Mobile -->
+        <div class="hero-showcase-row">
+          <div class="hero-side hero-side-left">
+            <div class="showcase-card showcase-desktop">
+              <img
+                id="desktopRealImg"
+                class="showcase-img"
+                src="./desktop.png"
+                alt="TapSay Windows Desktop"
+              />
+            </div>
+            <span class="side-caption" data-i18n="mock.capDesktop">Windows 桌面端</span>
+          </div>
+
+          <div class="hero-side hero-side-right">
+            <div class="showcase-card showcase-mobile">
+              <img
+                id="mobileRealImg"
+                class="showcase-img"
+                src="./mobile.png"
+                alt="TapSay Android App"
+              />
+            </div>
+            <span class="side-caption" data-i18n="mock.capMobile">Android 手机端</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features Bento Grid -->
+    <section id="features">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-eyebrow" data-i18n="feat.eyebrow">Core Capabilities</span>
+          <h2 data-i18n="feat.title">为真实日常工作打磨的每一个细节</h2>
+          <p data-i18n="feat.sub">不抢焦点、不留痕迹、跨窗口与远程桌面都能稳定上屏。</p>
+        </div>
+
+        <div class="bento">
+          <!-- Card 1: Dual Output Mode -->
+          <div class="card span-7">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/></svg>
+            </div>
+            <h3 data-i18n="feat.modeTitle">双上屏引擎，随场景自由切换</h3>
+            <p data-i18n="feat.modeDesc">在设置页通过滑块一键切换上屏方式，兼顾 RDP 远程桌面兼容性与零剪贴板纯净体验。</p>
+
+            <div class="mode-switch">
+              <button id="modeClipboardBtn" class="mode-btn active" type="button" data-i18n="feat.modeClipBtn">剪贴板粘贴（默认）</button>
+              <button id="modeSendInputBtn" class="mode-btn" type="button" data-i18n="feat.modeKeyBtn">模拟键盘（SendInput）</button>
+            </div>
+
+            <div id="modeDetail" class="mode-detail"></div>
+          </div>
+
+          <!-- Card 2: Multi ASR -->
+          <div class="card span-5">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            </div>
+            <h3 data-i18n="feat.asrTitle">三套识别服务，独立保留凭证</h3>
+            <p data-i18n="feat.asrDesc">云端流式与自建模型无缝切换，各自保存配置，随用随换。</p>
+
+            <div class="provider-list">
+              <div class="provider-item">
+                <div>
+                  <strong data-i18n="feat.asrDoubao">豆包流式识别</strong>
+                  <span data-i18n="feat.asrDoubaoSub">火山引擎 WebSocket v3 · 边说边出字</span>
+                </div>
+                <span class="pill-mini" data-i18n="feat.streaming">流式</span>
+              </div>
+              <div class="provider-item">
+                <div>
+                  <strong data-i18n="feat.asrQwen">千问 Qwen-ASR</strong>
+                  <span data-i18n="feat.asrQwenSub">阿里云百炼实时流式 · 支持 VAD 与方言</span>
+                </div>
+                <span class="pill-mini" data-i18n="feat.streaming">流式</span>
+              </div>
+              <div class="provider-item">
+                <div>
+                  <strong data-i18n="feat.asrLocal">本地 / OpenAI 兼容</strong>
+                  <span data-i18n="feat.asrLocalSub">Whisper / Faster-Whisper / 任意自建接口</span>
+                </div>
+                <span class="pill-mini" data-i18n="feat.selfhost">自托管</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Hotkey & Overlay -->
+          <div class="card span-4">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+            </div>
+            <h3 data-i18n="feat.hotkeyTitle">按住说话 / 轻点锁定</h3>
+            <p data-i18n="feat.hotkeyDesc">默认右 Alt 触发（可自定义任意键），短按锁定长段口述，录音中按 Esc 随时取消；悬浮条不抢焦点、鼠标穿透，跟着当前显示器走。</p>
+          </div>
+
+          <!-- Card 4: History & Post-processing -->
+          <div class="card span-4">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </div>
+            <h3 data-i18n="feat.historyTitle">识别历史与文本后处理</h3>
+            <p data-i18n="feat.historyDesc">从托盘打开设置默认直达识别历史，随时一键复制回溯；内置自定义热词替换、标点转空格、去除句末句号等实用开关。</p>
+          </div>
+
+          <!-- Card 5: Backup & Privacy -->
+          <div class="card span-4">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3 data-i18n="feat.privacyTitle">本地优先与一键数据备份</h3>
+            <p data-i18n="feat.privacyDesc">音频永不落盘，配置全部保存在本地目录。换机时可勾选导出/导入设置、AI 密钥、热词与历史，自动排除本机网络与蓝牙配对项。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Android Companion Section -->
+    <section id="companion">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-eyebrow" data-i18n="comp.eyebrow">Android Companion</span>
+          <h2 data-i18n="comp.title">把安卓手机变成随身无线麦克风</h2>
+          <p data-i18n="comp.sub">一台电脑同时保存局域网、Tailscale 与蓝牙连接，主屏只留一个按钮，长按即可切换通道；左滑还能直接用手机输入法发文字上屏。</p>
+        </div>
+
+        <div class="companion-grid">
+          <!-- Interactive Phone Preview -->
+          <div class="phone-frame">
+            <div class="phone-topbar">
+              <div class="phone-dev-tabs">
+                <button class="phone-dev-btn active" type="button" id="phoneDevBtn">
+                  <span>Game</span>
+                  <span id="phoneChannelGlyph"></span>
+                </button>
+                <button class="phone-dev-btn" type="button" data-i18n="comp.phoneOffice">公司</button>
+              </div>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </div>
+
+            <div class="phone-status" data-i18n="comp.phoneConnected">已连接</div>
+
+            <div class="phone-mic-area" id="phonePageVoice">
+              <div class="phone-mic-circle">
+                <span data-i18n="comp.phoneHold">按住说话</span>
+                <small data-i18n="comp.phoneTap">轻点锁定</small>
+              </div>
+            </div>
+
+            <div class="phone-mic-area" id="phonePageIme" style="display:none;">
+              <div class="phone-ime-box">
+                <span data-i18n="comp.phoneImeText">直接调用手机自带输入法或语音输入，编辑好长文本后一键发送到电脑光标处。</span>
+                <div class="phone-ime-actions">
+                  <span class="phone-ime-btn" data-i18n="comp.phoneSend">上屏</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="phone-pager">
+              <button id="phoneTabVoice" class="phone-page-pill active" type="button" data-i18n="comp.tabVoice">无线麦</button>
+              <button id="phoneTabIme" class="phone-page-pill" type="button" data-i18n="comp.tabIme">手机输入法直发</button>
+            </div>
+          </div>
+
+          <!-- Interactive Channel Selector -->
+          <div class="channel-cards">
+            <button class="channel-card active" type="button" data-channel="lan">
+              <div class="channel-card-top">
+                <strong>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>
+                  <span data-i18n="comp.lanTitle">局域网 Wi-Fi（扫码配对）</span>
+                </strong>
+                <span class="pill-mini">AES-256-GCM</span>
+              </div>
+              <p data-i18n="comp.lanDesc">同一局域网下扫码即连，支持 mDNS 自动发现；握手用 HMAC-SHA256 认证，音频帧全程端到端加密防重放。</p>
+            </button>
+
+            <button class="channel-card" type="button" data-channel="tailscale">
+              <div class="channel-card-top">
+                <strong>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="6" cy="18" r="2" opacity="0.35"/><circle cx="12" cy="18" r="2"/><circle cx="18" cy="18" r="2" opacity="0.35"/></svg>
+                  <span data-i18n="comp.tsTitle">Tailscale 跨网直连</span>
+                </strong>
+                <span class="pill-mini">100.64/10</span>
+              </div>
+              <p data-i18n="comp.tsDesc">自动识别 Tailscale 地址段并与同名电脑合并，保留应用层密钥认证，在公司或出门也能随时连回桌面。</p>
+            </button>
+
+            <button class="channel-card" type="button" data-channel="bluetooth">
+              <div class="channel-card-top">
+                <strong>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/></svg>
+                  <span data-i18n="comp.btTitle">经典蓝牙 RFCOMM（免扫码）</span>
+                </strong>
+                <span class="pill-mini" data-i18n="comp.btBadge">离线可用</span>
+              </div>
+              <p data-i18n="comp.btDesc">不依赖 Wi-Fi 或路由器，系统蓝牙配对后即可直接连接；没有局域网、连着隔离公司网也能照常把手机当无线麦。</p>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section id="workflow">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-eyebrow" data-i18n="flow.eyebrow">How It Works</span>
+          <h2 data-i18n="flow.title">三步上手，一分钟完成配置</h2>
+          <p data-i18n="flow.sub">没有复杂的账号体系，也不必忍受臃肿的输入法常驻全家桶。</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-num">01 / SETUP</div>
+            <h3 data-i18n="flow.s1Title">下载运行并填入识别 Key</h3>
+            <p data-i18n="flow.s1Desc">安装或直接双击单文件版运行，首次启动自动打开设置页，任选豆包、千问或本地 OpenAI 兼容服务填入 API Key。</p>
+          </div>
+          <div class="step-card">
+            <div class="step-num">02 / SPEAK</div>
+            <h3 data-i18n="flow.s2Title">按住热键或手机大按钮</h3>
+            <p data-i18n="flow.s2Desc">在任意软件里按住右 Alt（或在安卓 App 按住大按钮），屏幕底部悬浮条实时浮现识别字幕，轻点即可锁定长段口述。</p>
+          </div>
+          <div class="step-card">
+            <div class="step-num">03 / INSERT</div>
+            <h3 data-i18n="flow.s3Title">松开瞬间文字直达光标</h3>
+            <p data-i18n="flow.s3Desc">文字经过热词与标点后处理后直接落入当前焦点窗口，隐身剪贴板模式随后自动还原你原来的剪贴板内容。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download -->
+    <section id="download">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-eyebrow" data-i18n="dl.eyebrow">Download</span>
+          <h2 data-i18n="dl.title">立即获取 TapSay v1.0.0</h2>
+          <p data-i18n="dl.sub">开源免费，所有安装包均托管在 GitHub Releases 并附带 SHA-256 校验。</p>
+        </div>
+
+        <div class="dl-grid">
+          <div class="dl-card featured">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.548 10.354 4.5v7.07H3V5.548zm0 12.904 7.354 1.048v-7.02H3v5.972zm8.26 1.174L21 21v-8.52h-9.74v7.146zm0-15.252v7.196H21V3l-9.74 1.374z"/></svg>
+            </div>
+            <h3 data-i18n="dl.winSetupTitle">Windows 安装版</h3>
+            <p data-i18n="dl.winSetupDesc">标准安装向导，支持自定义目录、开始菜单与桌面快捷方式及控制面板一键卸载。</p>
+            <div class="dl-meta">TapSay-1.0.0-win64-setup.exe · 4.2 MB</div>
+            <a class="btn btn-primary" href="https://github.com/vigilancez/TapSay/releases/download/v1.0.0/TapSay-1.0.0-win64-setup.exe" data-i18n="dl.winSetupBtn">下载安装版</a>
+          </div>
+
+          <div class="dl-card">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+            </div>
+            <h3 data-i18n="dl.winPortTitle">Windows 单文件绿色版</h3>
+            <p data-i18n="dl.winPortDesc">无需安装、不写注册表，下载后双击即可运行，适合 U 盘随身携带或便携使用。</p>
+            <div class="dl-meta">TapSay-1.0.0-win64.exe · 6.5 MB</div>
+            <a class="btn btn-secondary" href="https://github.com/vigilancez/TapSay/releases/download/v1.0.0/TapSay-1.0.0-win64.exe" data-i18n="dl.winPortBtn">下载单文件版</a>
+          </div>
+
+          <div class="dl-card">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            </div>
+            <h3 data-i18n="dl.androidTitle">Android 配套 App</h3>
+            <p data-i18n="dl.androidDesc">支持局域网 / Tailscale / 经典蓝牙三通道连接与手机输入法直发上屏（Android 8.0+）。</p>
+            <div class="dl-meta">TapSayMic-1.0.0.apk · 1.5 MB</div>
+            <a class="btn btn-secondary" href="https://github.com/vigilancez/TapSay/releases/download/v1.0.0/TapSayMic-1.0.0.apk" data-i18n="dl.androidBtn">下载 Android APK</a>
+          </div>
+        </div>
+
+        <div class="dl-footer">
+          <a href="https://github.com/vigilancez/TapSay/releases/tag/v1.0.0" target="_blank" rel="noopener" data-i18n="dl.allAssets">查看 v1.0.0 发布页</a>
+          <a href="https://github.com/vigilancez/TapSay/releases/download/v1.0.0/SHA256SUMS.txt" target="_blank" rel="noopener">SHA256SUMS.txt</a>
+          <a href="https://github.com/vigilancez/TapSay/blob/main/tapsay_design.md" target="_blank" rel="noopener" data-i18n="dl.designDoc">阅读架构设计文档</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="./icon.png" alt="" width="20" height="20" style="border-radius:5px;" />
+        <span>TapSay · <span data-i18n="footer.copy">原生 Rust + Tauri 与 Kotlin + Compose 构建</span></span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/vigilancez/TapSay" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/vigilancez/TapSay/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/vigilancez/TapSay/issues" target="_blank" rel="noopener">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightbox for full-size screenshot preview -->
+  <div id="lightbox" class="lightbox" onclick="this.classList.remove('open')">
+    <img id="lightboxImg" src="" alt="" />
+  </div>
+
+  <script>
+    const I18N = {
+      zh: {
+        "page.title": "TapSay — 轻量语音输入工具",
+        "nav.features": "核心特性",
+        "nav.companion": "手机无线麦",
+        "nav.workflow": "工作原理",
+        "nav.download": "下载",
+        "nav.themeLight": "浅色",
+        "nav.themeDark": "暗色",
+        "nav.getApp": "立即下载",
+        "hero.badge": "Rust + Tauri 原生桌面 · Windows 10/11 & Android",
+        "hero.title1": "轻量语音输入工具",
+        "hero.sub": "可用电脑端的麦克风直接输入，也可以通过局域网、Tailscale 或蓝牙把手机变成无线麦克风输入",
+        "hero.ctaDownload": "下载 v1.0.0",
+        "hero.ctaGithub": "查看 GitHub 源码",
+        "demo.windowTitle": "任意焦点窗口 — 笔记 / 聊天 / 代码编辑器 / RDP 远程桌面",
+        "demo.editorHint": "实时互动体验区",
+        "demo.clear": "清空",
+        "demo.idleOverlay": "按住下方按钮或键盘右 Alt 体验流式上屏…",
+        "demo.standby": "待机",
+        "demo.listening": "录音中",
+        "demo.done": "已上屏",
+        "demo.holdBtn": "按住体验说话",
+        "demo.holdingBtn": "正在识别，松开上屏…",
+        "demo.hotkeyHint": "也可以直接按住键盘",
+        "demo.hotkeyHint2": "（松开即上屏）",
+        "demo.phrases": [
+          "按住右 Alt 就能说话，松开直接把文字打到光标位置，远程桌面也能正常上屏。",
+          "没有麦克风也没关系，用安卓手机通过局域网、Tailscale 或蓝牙就能当无线麦。",
+          "写文档、回消息、写提示词都快得多，而且剪贴板原内容会自动恢复。"
+        ],
+        "feat.eyebrow": "Core Capabilities",
+        "feat.title": "为真实日常工作打磨的每一个细节",
+        "feat.sub": "不抢焦点、不留痕迹、跨窗口与远程桌面都能稳定上屏。",
+        "feat.modeTitle": "双上屏引擎，随场景自由切换",
+        "feat.modeDesc": "在设置页通过滑块一键切换上屏方式，兼顾 RDP 远程桌面兼容性与零剪贴板纯净体验。",
+        "feat.modeClipBtn": "剪贴板粘贴（默认）",
+        "feat.modeKeyBtn": "模拟键盘（SendInput）",
+        "feat.modeClipText": "粘贴前备份原剪贴板纯文本，写入时附加 Windows 隐私标记（不进 Win+V 历史与云同步），发出 Ctrl+V 后按设定延迟自动恢复原文本。",
+        "feat.modeClipChips": ["兼容 RDP 远程桌面", "不进 Win+V 历史", "不触发云剪贴板", "可调恢复延迟 0–2000ms"],
+        "feat.modeKeyText": "全程通过 SendInput + KEYEVENTF_UNICODE 注入文字，本地 Win11 记事本自动走 EM_REPLACESEL 避开方格子问题，完全不触碰剪贴板。",
+        "feat.modeKeyChips": ["零剪贴板触碰", "不经过输入法", "本地记事本无方格子", "支持中文与 Emoji"],
+        "feat.asrTitle": "三套识别服务，独立保留凭证",
+        "feat.asrDesc": "云端流式与自建模型无缝切换，各自保存配置，随用随换。",
+        "feat.asrDoubao": "豆包流式识别",
+        "feat.asrDoubaoSub": "火山引擎 WebSocket v3 · 边说边出字",
+        "feat.asrQwen": "千问 Qwen-ASR",
+        "feat.asrQwenSub": "阿里云百炼实时流式 · 支持 VAD 与方言",
+        "feat.asrLocal": "本地 / OpenAI 兼容",
+        "feat.asrLocalSub": "Whisper / Faster-Whisper / 任意自建接口",
+        "feat.streaming": "流式",
+        "feat.selfhost": "自托管",
+        "feat.hotkeyTitle": "按住说话 / 轻点锁定",
+        "feat.hotkeyDesc": "默认右 Alt 触发（可自定义任意键），短按锁定长段口述，录音中按 Esc 随时取消；悬浮条不抢焦点、鼠标穿透，跟着当前显示器走。",
+        "feat.historyTitle": "识别历史与文本后处理",
+        "feat.historyDesc": "从托盘打开设置默认直达识别历史，随时一键复制回溯；内置自定义热词替换、标点转空格、去除句末句号等实用开关。",
+        "feat.privacyTitle": "本地优先与一键数据备份",
+        "feat.privacyDesc": "音频永不落盘，配置全部保存在本地目录。换机时可勾选导出/导入设置、AI 密钥、热词与历史，自动排除本机网络与蓝牙配对项。",
+        "comp.eyebrow": "Android Companion",
+        "comp.title": "把安卓手机变成随身无线麦克风",
+        "comp.sub": "一台电脑同时保存局域网、Tailscale 与蓝牙连接，主屏只留一个按钮，长按即可切换通道；左滑还能直接用手机输入法发文字上屏。",
+        "comp.phoneOffice": "公司",
+        "comp.phoneConnected": "已连接",
+        "comp.phoneHold": "按住说话",
+        "comp.phoneTap": "轻点锁定",
+        "comp.phoneImeText": "直接调用手机自带输入法或语音输入，编辑好长文本后一键发送到电脑光标处。",
+        "comp.phoneSend": "上屏",
+        "comp.tabVoice": "无线麦",
+        "comp.tabIme": "手机输入法直发",
+        "comp.lanTitle": "局域网 Wi-Fi（扫码配对）",
+        "comp.lanDesc": "同一局域网下扫码即连，支持 mDNS 自动发现；握手用 HMAC-SHA256 认证，音频帧全程端到端加密防重放。",
+        "comp.tsTitle": "Tailscale 跨网直连",
+        "comp.tsDesc": "自动识别 Tailscale 地址段并与同名电脑合并，保留应用层密钥认证，在公司或出门也能随时连回桌面。",
+        "comp.btTitle": "经典蓝牙 RFCOMM（免扫码）",
+        "comp.btBadge": "离线可用",
+        "comp.btDesc": "不依赖 Wi-Fi 或路由器，系统蓝牙配对后即可直接连接；没有局域网、连着隔离公司网也能照常把手机当无线麦。",
+        "flow.eyebrow": "How It Works",
+        "flow.title": "三步上手，一分钟完成配置",
+        "flow.sub": "没有复杂的账号体系，也不必忍受臃肿的输入法常驻全家桶。",
+        "flow.s1Title": "下载运行并填入识别 Key",
+        "flow.s1Desc": "安装或直接双击单文件版运行，首次启动自动打开设置页，任选豆包、千问或本地 OpenAI 兼容服务填入 API Key。",
+        "flow.s2Title": "按住热键或手机大按钮",
+        "flow.s2Desc": "在任意软件里按住右 Alt（或在安卓 App 按住大按钮），屏幕底部悬浮条实时浮现识别字幕，轻点即可锁定长段口述。",
+        "flow.s3Title": "松开瞬间文字直达光标",
+        "flow.s3Desc": "文字经过热词与标点后处理后直接落入当前焦点窗口，隐身剪贴板模式随后自动还原你原来的剪贴板内容。",
+        "dl.eyebrow": "Download",
+        "dl.title": "立即获取 TapSay v1.0.0",
+        "dl.sub": "开源免费，所有安装包均托管在 GitHub Releases 并附带 SHA-256 校验。",
+        "dl.winSetupTitle": "Windows 安装版",
+        "dl.winSetupDesc": "标准安装向导，支持自定义目录、开始菜单与桌面快捷方式及控制面板一键卸载。",
+        "dl.winSetupBtn": "下载安装版",
+        "dl.winPortTitle": "Windows 单文件绿色版",
+        "dl.winPortDesc": "无需安装、不写注册表，下载后双击即可运行，适合 U 盘随身携带或便携使用。",
+        "dl.winPortBtn": "下载单文件版",
+        "dl.androidTitle": "Android 配套 App",
+        "dl.androidDesc": "支持局域网 / Tailscale / 经典蓝牙三通道连接与手机输入法直发上屏（Android 8.0+）。",
+        "dl.androidBtn": "下载 Android APK",
+        "dl.allAssets": "查看 v1.0.0 发布页",
+        "dl.designDoc": "阅读架构设计文档",
+        "footer.copy": "原生 Rust + Tauri 与 Kotlin + Compose 构建",
+        "mock.winTitle": "TapSay 设置",
+        "mock.navHistory": "识别历史",
+        "mock.navAsr": "识别服务",
+        "mock.navTrigger": "触发与录音",
+        "mock.navText": "文本处理",
+        "mock.navPhone": "手机麦克风",
+        "mock.navBackup": "数据备份",
+        "mock.modeTitle": "上屏方式",
+        "mock.modeClip": "剪贴板粘贴",
+        "mock.modeKey": "模拟键盘",
+        "mock.histTitle": "最近识别",
+        "mock.hist1": "下午三点开会讨论新版本发布计划。",
+        "mock.hist2": "已切换到隐身剪贴板模式，RDP 正常上屏。",
+        "mock.srcPhone": "手机麦",
+        "mock.srcLocal": "本机",
+        "mock.capDesktop": "Windows 桌面端",
+        "mock.capMobile": "Android 手机端",
+        "mock.phoneSwipe": "左滑或点此使用手机输入法 →"
+      },
+      en: {
+        "page.title": "TapSay — Lightweight Voice Input",
+        "nav.features": "Features",
+        "nav.companion": "Phone Mic",
+        "nav.workflow": "How It Works",
+        "nav.download": "Download",
+        "nav.themeLight": "Light",
+        "nav.themeDark": "Dark",
+        "nav.getApp": "Download",
+        "hero.badge": "Native Rust + Tauri · Windows 10/11 & Android",
+        "hero.title1": "Lightweight Voice Input",
+        "hero.sub": "Speak directly with your PC microphone, or use your Android phone as a wireless mic over LAN, Tailscale, or Bluetooth.",
+        "hero.ctaDownload": "Download v1.0.0",
+        "hero.ctaGithub": "View on GitHub",
+        "demo.windowTitle": "Any focused window — Notes / Chat / IDE / RDP Remote Desktop",
+        "demo.editorHint": "Interactive Playground",
+        "demo.clear": "Clear",
+        "demo.idleOverlay": "Hold the button below or Right Alt to preview live streaming…",
+        "demo.standby": "Idle",
+        "demo.listening": "Listening",
+        "demo.done": "Inserted",
+        "demo.holdBtn": "Hold to Speak",
+        "demo.holdingBtn": "Streaming… release to type",
+        "demo.hotkeyHint": "Or hold",
+        "demo.hotkeyHint2": "on your keyboard (release to insert)",
+        "demo.phrases": [
+          "Hold Right Alt to speak and release to insert directly at your cursor—even across RDP.",
+          "No PC microphone? Use your Android phone over LAN, Tailscale, or Classic Bluetooth.",
+          "Stealth clipboard mode skips Win+V history and automatically restores your previous text."
+        ],
+        "feat.eyebrow": "Core Capabilities",
+        "feat.title": "Built for real everyday workflows",
+        "feat.sub": "Never steals focus, leaves no clutter, and works reliably across local and remote windows.",
+        "feat.modeTitle": "Dual Output Engines",
+        "feat.modeDesc": "Flip a slider in Settings to pick between full RDP compatibility and pure zero-clipboard keystroke injection.",
+        "feat.modeClipBtn": "Clipboard Paste (Default)",
+        "feat.modeKeyBtn": "SendInput Typing",
+        "feat.modeClipText": "Backs up your plain-text clipboard, tags the write to skip Win+V history & cloud sync, sends Ctrl+V, and restores your original text after a configurable delay.",
+        "feat.modeClipChips": ["RDP Remote Desktop Ready", "Skips Win+V History", "No Cloud Sync", "Restore Delay 0–2000ms"],
+        "feat.modeKeyText": "Injects Unicode characters via SendInput + KEYEVENTF_UNICODE, using EM_REPLACESEL for Win11 Notepad to avoid tofu boxes—never touches your clipboard.",
+        "feat.modeKeyChips": ["Zero Clipboard Touch", "Bypasses IME", "Win11 Notepad Safe", "CJK & Emoji Support"],
+        "feat.asrTitle": "Three ASR Backends",
+        "feat.asrDesc": "Switch seamlessly between cloud streaming and self-hosted models with independent credentials.",
+        "feat.asrDoubao": "Doubao Streaming ASR",
+        "feat.asrDoubaoSub": "Volcengine WebSocket v3 · live captions",
+        "feat.asrQwen": "Qwen-ASR Streaming",
+        "feat.asrQwenSub": "Alibaba DashScope · VAD & dialect options",
+        "feat.asrLocal": "Local / OpenAI-Compatible",
+        "feat.asrLocalSub": "Whisper / Faster-Whisper / custom endpoint",
+        "feat.streaming": "Streaming",
+        "feat.selfhost": "Self-host",
+        "feat.hotkeyTitle": "Push-to-Talk & Tap-to-Lock",
+        "feat.hotkeyDesc": "Hold Right Alt (customizable) for quick phrases, tap to lock for long dictation, or press Esc to cancel. The floating overlay is click-through and follows your active monitor.",
+        "feat.historyTitle": "History & Post-Processing",
+        "feat.historyDesc": "Opens straight to recognition history from the tray for quick copy-back. Includes custom hotwords, punctuation-to-space, and trailing-period cleanup.",
+        "feat.privacyTitle": "Local-First & Easy Backup",
+        "feat.privacyDesc": "Audio is never saved to disk. Export or import settings, API keys, hotwords, and history in one click—automatically excluding machine-bound LAN/Bluetooth settings.",
+        "comp.eyebrow": "Android Companion",
+        "comp.title": "Turn your Android phone into a wireless mic",
+        "comp.sub": "Unify LAN, Tailscale, and Bluetooth channels under a single PC button—long-press to switch channels, or swipe left to send text directly from your phone keyboard.",
+        "comp.phoneOffice": "Work",
+        "comp.phoneConnected": "Connected",
+        "comp.phoneHold": "Hold to Speak",
+        "comp.phoneTap": "Tap to Lock",
+        "comp.phoneImeText": "Dictate or type with your phone's native IME, edit long messages comfortably, and send them straight to your PC cursor.",
+        "comp.phoneSend": "Send",
+        "comp.tabVoice": "Voice Mic",
+        "comp.tabIme": "Phone IME Send",
+        "comp.lanTitle": "LAN Wi-Fi (QR Pairing)",
+        "comp.lanDesc": "Scan once to connect on the same Wi-Fi with mDNS discovery fallback. Authenticated via HMAC-SHA256 and encrypted end-to-end with AES-256-GCM.",
+        "comp.tsTitle": "Tailscale Mesh Direct",
+        "comp.tsDesc": "Automatically classifies 100.64/10 addresses and merges them into the same PC card, keeping full app-layer encryption across networks.",
+        "comp.btTitle": "Classic Bluetooth RFCOMM",
+        "comp.btBadge": "No Wi-Fi Needed",
+        "comp.btDesc": "No router or QR scan required—just pair in system Bluetooth settings. Works even on isolated corporate networks or offline setups.",
+        "flow.eyebrow": "How It Works",
+        "flow.title": "Up and running in one minute",
+        "flow.sub": "No account lock-in, no bloated IME suite running in the background.",
+        "flow.s1Title": "Launch & add your ASR key",
+        "flow.s1Desc": "Run the installer or portable exe. First launch opens Settings where you can plug in Doubao, Qwen, or a local OpenAI-compatible endpoint.",
+        "flow.s2Title": "Hold your hotkey or phone button",
+        "flow.s2Desc": "Hold Right Alt on Windows (or the mic button on Android). Live subtitles appear in the bottom overlay without stealing window focus.",
+        "flow.s3Title": "Release to insert at cursor",
+        "flow.s3Desc": "Post-processed text lands right where your cursor is, and stealth clipboard mode automatically restores your previous clipboard.",
+        "dl.eyebrow": "Download",
+        "dl.title": "Get TapSay v1.0.0",
+        "dl.sub": "Free and open source. All binaries are hosted on GitHub Releases with SHA-256 checksums.",
+        "dl.winSetupTitle": "Windows Installer",
+        "dl.winSetupDesc": "Standard 64-bit setup wizard with custom install path, Start Menu/Desktop shortcuts, and clean uninstall.",
+        "dl.winSetupBtn": "Download Installer",
+        "dl.winPortTitle": "Windows Single-File Portable",
+        "dl.winPortDesc": "Zero installation, no registry entries. Just download and double-click to run anywhere.",
+        "dl.winPortBtn": "Download Portable",
+        "dl.androidTitle": "Android Companion APK",
+        "dl.androidDesc": "Signed release build with LAN, Tailscale, Classic Bluetooth, and direct phone IME input (Android 8.0+).",
+        "dl.androidBtn": "Download APK",
+        "dl.allAssets": "View v1.0.0 Release",
+        "dl.designDoc": "Read Architecture Doc",
+        "footer.copy": "Built with Rust + Tauri & Kotlin + Compose",
+        "mock.winTitle": "TapSay Settings",
+        "mock.navHistory": "History",
+        "mock.navAsr": "ASR Engine",
+        "mock.navTrigger": "Trigger",
+        "mock.navText": "Post-Process",
+        "mock.navPhone": "Phone Mic",
+        "mock.navBackup": "Backup",
+        "mock.modeTitle": "Output Mode",
+        "mock.modeClip": "Clipboard",
+        "mock.modeKey": "SendInput",
+        "mock.histTitle": "Recent History",
+        "mock.hist1": "Let's review the v1.0 release notes at 3 PM.",
+        "mock.hist2": "Stealth clipboard mode works seamlessly over RDP.",
+        "mock.srcPhone": "Phone",
+        "mock.srcLocal": "Local",
+        "mock.capDesktop": "Windows Desktop",
+        "mock.capMobile": "Android App",
+        "mock.phoneSwipe": "Swipe left for Phone IME →"
+      }
+    };
+
+    const CHANNEL_GLYPHS = {
+      lan: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1.2"/></svg>',
+      tailscale: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="6" r="2.2"/><circle cx="12" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="6" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="18" cy="12" r="2.2"/><circle cx="6" cy="18" r="2.2" opacity="0.35"/><circle cx="12" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2" opacity="0.35"/></svg>',
+      bluetooth: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/></svg>'
+    };
+
+    let lang = localStorage.getItem("tapsay_site_lang") || "zh";
+    let theme = localStorage.getItem("tapsay_site_theme") || "dark";
+    let currentMode = "clipboard";
+    let currentChannel = "lan";
+
+    function t(key) {
+      return (I18N[lang] && I18N[lang][key]) || I18N.zh[key] || key;
+    }
+
+    function applyTheme() {
+      document.documentElement.setAttribute("data-theme", theme);
+      const icon = document.getElementById("themeIcon");
+      const label = document.getElementById("themeLabel");
+      if (theme === "dark") {
+        icon.textContent = "☀";
+        label.textContent = t("nav.themeLight");
+      } else {
+        icon.textContent = "☾";
+        label.textContent = t("nav.themeDark");
+      }
+      localStorage.setItem("tapsay_site_theme", theme);
+    }
+
+    function renderModeDetail() {
+      const box = document.getElementById("modeDetail");
+      const isClip = currentMode === "clipboard";
+      document.getElementById("modeClipboardBtn").classList.toggle("active", isClip);
+      document.getElementById("modeSendInputBtn").classList.toggle("active", !isClip);
+      const text = isClip ? t("feat.modeClipText") : t("feat.modeKeyText");
+      const chips = isClip ? t("feat.modeClipChips") : t("feat.modeKeyChips");
+      box.innerHTML = `
+        <div>${text}</div>
+        <div class="mode-chips">
+          ${chips.map((c, i) => `<span class="chip ${i === 0 ? "ok" : ""}">${c}</span>`).join("")}
+        </div>
+      `;
+    }
+
+    function applyLang() {
+      document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+      document.title = t("page.title");
+      document.getElementById("langToggle").textContent = lang === "zh" ? "EN" : "中文";
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.getAttribute("data-i18n");
+        if (key === "nav.themeLight") return;
+        el.textContent = t(key);
+      });
+      applyTheme();
+      renderModeDetail();
+      localStorage.setItem("tapsay_site_lang", lang);
+    }
+
+    document.getElementById("langToggle").addEventListener("click", () => {
+      lang = lang === "zh" ? "en" : "zh";
+      applyLang();
+    });
+
+    document.getElementById("themeToggle").addEventListener("click", () => {
+      theme = theme === "dark" ? "light" : "dark";
+      applyTheme();
+    });
+
+    document.getElementById("modeClipboardBtn").addEventListener("click", () => {
+      currentMode = "clipboard";
+      renderModeDetail();
+    });
+    document.getElementById("modeSendInputBtn").addEventListener("click", () => {
+      currentMode = "sendinput";
+      renderModeDetail();
+    });
+
+    // Phone companion channel & page switcher
+    function setPhoneChannel(ch) {
+      currentChannel = ch;
+      document.getElementById("phoneChannelGlyph").innerHTML = CHANNEL_GLYPHS[ch];
+      document.querySelectorAll(".channel-card").forEach((card) => {
+        card.classList.toggle("active", card.getAttribute("data-channel") === ch);
+      });
+    }
+    document.querySelectorAll(".channel-card").forEach((card) => {
+      card.addEventListener("click", () => setPhoneChannel(card.getAttribute("data-channel")));
+    });
+
+    const phonePageVoice = document.getElementById("phonePageVoice");
+    const phonePageIme = document.getElementById("phonePageIme");
+    const phoneTabVoice = document.getElementById("phoneTabVoice");
+    const phoneTabIme = document.getElementById("phoneTabIme");
+    phoneTabVoice.addEventListener("click", () => {
+      phonePageVoice.style.display = "flex";
+      phonePageIme.style.display = "none";
+      phoneTabVoice.classList.add("active");
+      phoneTabIme.classList.remove("active");
+    });
+    phoneTabIme.addEventListener("click", () => {
+      phonePageVoice.style.display = "none";
+      phonePageIme.style.display = "flex";
+      phoneTabIme.classList.add("active");
+      phoneTabVoice.classList.remove("active");
+    });
+
+    // Lightbox click binding for real screenshots
+    ["desktopRealImg", "mobileRealImg"].forEach((id) => {
+      const img = document.getElementById(id);
+      img.addEventListener("click", () => {
+        document.getElementById("lightboxImg").src = img.src;
+        document.getElementById("lightbox").classList.add("open");
+      });
+    });
+
+    // Init
+    setPhoneChannel("lan");
+    applyLang();
+  </script>
+</body>
+</html>

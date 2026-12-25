@@ -1,5 +1,7 @@
 # TapSay
 
+🌐 **官网与下载**：https://vigilancez.github.io/TapSay/ · 📦 **Releases**：https://github.com/vigilancez/TapSay/releases
+
 按住一个键说话，文字直接出现在光标处。支持**隐身剪贴板粘贴**（默认，不进 Win+V 历史与云同步，完美兼容 RDP 远程桌面）和**模拟键盘输入**（`SendInput` + `EM_REPLACESEL`）双模式切换；Windows 可单机使用，也能把安卓手机通过**局域网 / Tailscale / 蓝牙**当成无线麦克风，或直接用手机输入法发文字上屏。
 
 设计与决策见 [tapsay_design.md](tapsay_design.md)。
