@@ -7,7 +7,7 @@ use crate::audio;
 use crate::autostart;
 use crate::backup::{self, ExportOptions};
 use crate::bt;
-use crate::config::Config;
+use crate::config::{AiPolishConfig, Config};
 use crate::history;
 use crate::hotkey;
 use crate::lan;
@@ -51,6 +51,7 @@ fn snapshot(shared: &Arc<Shared>) -> serde_json::Value {
             "asr_configured": cfg.asr.is_configured(),
             "theme": crate::theme::resolve(&cfg),
             "hotkey_name": hotkey::key_name(cfg.hotkey_vk),
+            "ai_hotkey_name": hotkey::key_name(cfg.ai.hotkey_vk),
             "data_dir": crate::config::data_dir().to_string_lossy(),
             "log_path": crate::config::data_dir().join("tapsay.log").to_string_lossy(),
         },
@@ -75,6 +76,7 @@ fn snapshot(shared: &Arc<Shared>) -> serde_json::Value {
         // to right now.
         "lan_addresses": lan::candidates(),
         "lan_auto_host": lan::local_ipv4().unwrap_or_default(),
+        "ai_presets": crate::ai_polish::presets_meta(),
     })
 }
 
@@ -94,6 +96,7 @@ pub fn save_config(state: SharedState<'_>, config: Config) -> Result<serde_json:
     }
     cfg.tap_threshold_ms = cfg.tap_threshold_ms.clamp(80, 2000);
     cfg.clipboard_restore_delay_ms = cfg.clipboard_restore_delay_ms.min(2000);
+    cfg.ai.timeout_secs = cfg.ai.timeout_secs.clamp(3, 30);
     if cfg.lan_port < 1024 {
         cfg.lan_port = 47654;
     }
@@ -111,6 +114,7 @@ pub fn save_config(state: SharedState<'_>, config: Config) -> Result<serde_json:
 
     cfg.save().map_err(|e| format!("保存配置失败：{e:#}"))?;
     hotkey::set_hotkey(cfg.hotkey_vk);
+    hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(cfg.hotkey_vk));
 
     let (lan_changed, bt_changed) = {
         let old = shared.cfg.lock().unwrap();
@@ -202,8 +206,54 @@ pub async fn retype(state: SharedState<'_>, text: String) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub fn begin_hotkey_capture() {
-    hotkey::begin_capture();
+pub fn begin_hotkey_capture(target: Option<String>) {
+    hotkey::begin_capture(target.as_deref() == Some("ai"));
+}
+
+#[tauri::command]
+pub async fn test_ai_polish(ai: AiPolishConfig) -> Result<serde_json::Value, String> {
+    let (output, ms) = crate::ai_polish::test_connection(&ai).await?;
+    Ok(serde_json::json!({ "output": output, "ms": ms }))
+}
+
+#[tauri::command]
+pub async fn polish_history_item(
+    state: SharedState<'_>,
+    index: usize,
+    preset: String,
+) -> Result<serde_json::Value, String> {
+    let shared = state.inner().clone();
+    let (mut ai_cfg, raw_text) = {
+        let cfg = shared.cfg.lock().unwrap();
+        let items = shared.history.lock().unwrap();
+        let Some(entry) = items.get(index) else {
+            return Err("该历史记录不存在".into());
+        };
+        let raw = entry.raw_text.clone().unwrap_or_else(|| entry.text.clone());
+        (cfg.ai.clone(), raw)
+    };
+    if !ai_cfg.is_configured() {
+        return Err("请先在「AI 整理」页配置模型服务和 API Key".into());
+    }
+    let preset_id = preset.trim().to_string();
+    let is_valid = matches!(preset_id.as_str(), "daily" | "formal" | "bullets" | "custom")
+        || ai_cfg.custom_presets.iter().any(|p| p.id == preset_id);
+    let normalized_preset = if is_valid {
+        preset_id
+    } else {
+        "daily".to_string()
+    };
+    ai_cfg.preset = normalized_preset.clone();
+
+    let polished = crate::ai_polish::polish(&ai_cfg, &raw_text).await?;
+    {
+        let mut items = shared.history.lock().unwrap();
+        if !history::update_polished(&mut items, index, raw_text, polished, normalized_preset) {
+            return Err("历史记录已变更，请重试".into());
+        }
+    }
+    log::info(&format!("re-polished history item #{index} with preset={preset}"));
+    Ok(snapshot(&shared))
 }
 
 /// Opens a documentation / console link in the user's browser. Only http(s) is accepted so
@@ -374,6 +424,13 @@ pub fn apply_backup(
             cfg.asr = asr;
             imported_parts.push("AI 服务与 API Key");
         }
+        if let Some(ai) = file.ai.clone() {
+            cfg.ai = ai;
+            cfg.ai.timeout_secs = cfg.ai.timeout_secs.clamp(3, 30);
+            if !imported_parts.contains(&"AI 服务与 API Key") {
+                imported_parts.push("AI 服务与 API Key");
+            }
+        }
         if let Some(hotwords) = &file.hotwords {
             cfg.hotwords = backup::clean_hotwords_list(hotwords);
             imported_parts.push("自定义热词");
@@ -407,6 +464,10 @@ pub fn apply_backup(
 
     if hotkey_changed {
         hotkey::set_hotkey(new_hotkey_vk);
+    }
+    {
+        let cfg = shared.cfg.lock().unwrap();
+        hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(cfg.hotkey_vk));
     }
     if theme_changed {
         crate::theme::apply(&app);

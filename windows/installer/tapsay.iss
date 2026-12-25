@@ -1,6 +1,6 @@
 ; TapSay Windows Installer Script (Inno Setup 6)
 #define MyAppName "TapSay"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "TapSay"
 #define MyAppURL "https://github.com/vigilancez/TapSay"
 #define MyAppExeName "TapSay.exe"

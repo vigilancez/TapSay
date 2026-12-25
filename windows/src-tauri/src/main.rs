@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai_polish;
 mod asr;
 mod asr_openai;
 mod asr_qwen;
@@ -68,7 +69,7 @@ fn main() {
 
             overlay::init(theme::resolve(&cfg));
             engine::start(shared.clone(), rx);
-            hotkey::start(cfg.hotkey_vk, tx);
+            hotkey::start(cfg.hotkey_vk, cfg.ai.active_hotkey_vk(cfg.hotkey_vk), tx);
             lan::restart(&shared);
             bt::restart(&shared);
             if let Err(e) = build_tray(&handle) {
@@ -100,6 +101,8 @@ fn main() {
             commands::reset_pairing,
             commands::retype,
             commands::begin_hotkey_capture,
+            commands::test_ai_polish,
+            commands::polish_history_item,
             commands::open_url,
             commands::preview_postprocess,
             commands::set_theme,

@@ -165,10 +165,131 @@ impl Default for OpenAiConfig {
     }
 }
 
+/// DeepSeek Chat Completions credentials for AI text polishing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiDeepSeekConfig {
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+}
+
+impl Default for AiDeepSeekConfig {
+    fn default() -> Self {
+        Self {
+            base_url: "https://api.deepseek.com".into(),
+            api_key: String::new(),
+            model: "deepseek-flash".into(),
+        }
+    }
+}
+
+/// User-defined AI polish style preset (shown as its own button alongside built-ins).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiCustomPreset {
+    pub id: String,
+    pub name: String,
+    pub prompt: String,
+}
+
+impl Default for AiCustomPreset {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: "自定义风格".into(),
+            prompt: String::new(),
+        }
+    }
+}
+
+/// Any OpenAI-compatible Chat Completions endpoint for AI text polishing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiOpenAiConfig {
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+}
+
+impl Default for AiOpenAiConfig {
+    fn default() -> Self {
+        Self {
+            base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1".into(),
+            api_key: String::new(),
+            model: "qwen-turbo".into(),
+        }
+    }
+}
+
+/// Optional LLM text polishing triggered by a dedicated secondary hotkey.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiPolishConfig {
+    pub enabled: bool,
+    /// Secondary trigger key VK code (default: Right Ctrl = 0xA3).
+    pub hotkey_vk: u32,
+    /// "deepseek" | "openai"
+    pub provider: String,
+    pub deepseek: AiDeepSeekConfig,
+    pub openai: AiOpenAiConfig,
+    /// Active preset id: "daily" | "formal" | "bullets" | custom preset id.
+    pub preset: String,
+    /// Legacy single custom prompt; kept for backward compatibility.
+    pub custom_prompt: String,
+    /// User-added custom style presets.
+    pub custom_presets: Vec<AiCustomPreset>,
+    /// Request timeout in seconds (3..=30).
+    pub timeout_secs: u64,
+}
+
+impl Default for AiPolishConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            hotkey_vk: 0xA3,
+            provider: "deepseek".into(),
+            deepseek: AiDeepSeekConfig::default(),
+            openai: AiOpenAiConfig::default(),
+            preset: "daily".into(),
+            custom_prompt: String::new(),
+            custom_presets: Vec::new(),
+            timeout_secs: 10,
+        }
+    }
+}
+
+impl AiPolishConfig {
+    pub fn provider(&self) -> &'static str {
+        if self.provider == "openai" {
+            "openai"
+        } else {
+            "deepseek"
+        }
+    }
+
+    pub fn is_configured(&self) -> bool {
+        if self.provider() == "openai" {
+            !self.openai.base_url.trim().is_empty() && !self.openai.model.trim().is_empty()
+        } else {
+            !self.deepseek.api_key.trim().is_empty()
+        }
+    }
+
+    pub fn active_hotkey_vk(&self, primary_vk: u32) -> u32 {
+        if !self.enabled || self.hotkey_vk == 0 || self.hotkey_vk == primary_vk {
+            0
+        } else {
+            self.hotkey_vk
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub asr: AsrConfig,
+    pub ai: AiPolishConfig,
     /// Virtual-key code of the trigger key (default: Right Alt = 0xA5)
     pub hotkey_vk: u32,
     /// A press shorter than this (ms) switches to toggle mode instead of push-to-talk
@@ -208,6 +329,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             asr: AsrConfig::default(),
+            ai: AiPolishConfig::default(),
             hotkey_vk: 0xA5,
             tap_threshold_ms: 300,
             remove_trailing_period: false,

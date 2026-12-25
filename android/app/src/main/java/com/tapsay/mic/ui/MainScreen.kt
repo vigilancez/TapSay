@@ -341,7 +341,13 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
                         Spacer(Modifier.weight(1f))
 
                         SessionMeter(ui)
-                        Spacer(Modifier.height(28.dp))
+                        Spacer(Modifier.height(16.dp))
+                        AiPolishToggleChip(
+                            enabled = ui.aiPolish,
+                            locked = ui.recording,
+                            onToggle = viewModel::toggleAiPolish,
+                        )
+                        Spacer(Modifier.height(20.dp))
                         RecordButton(
                             ui = ui,
                             onStart = startRecording,
@@ -622,6 +628,54 @@ private fun BluetoothDeviceTabs(
                         )
                     }
                 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiPolishToggleChip(
+    enabled: Boolean,
+    locked: Boolean,
+    onToggle: () -> Unit,
+) {
+    val dark = isSystemInDarkTheme()
+    val activeAccent = if (dark) Color(0xFFC084FC) else Color(0xFF7E22CE)
+    val fg = if (enabled) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant
+    val bg = if (enabled) {
+        activeAccent.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    }
+    val borderColor = if (enabled) {
+        activeAccent.copy(alpha = 0.5f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = bg,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = !locked, onClick = onToggle),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "✦",
+                style = MaterialTheme.typography.labelMedium,
+                color = fg,
+            )
+            Text(
+                text = if (enabled) "AI 整理：开" else "AI 整理：关",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Medium,
+                color = fg,
             )
         }
     }

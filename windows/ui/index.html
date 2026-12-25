@@ -40,6 +40,7 @@
           <button data-tab="asr"><span class="ico">◎</span>识别服务</button>
           <button data-tab="recording"><span class="ico">⌨</span>触发与录音</button>
           <button data-tab="text"><span class="ico">¶</span>文本处理</button>
+          <button data-tab="ai"><span class="ico">✦</span>AI 整理</button>
           <button data-tab="phone"><span class="ico">▤</span>手机麦克风</button>
           <button data-tab="backup"><span class="ico">⇅</span>数据备份</button>
           <button data-tab="about"><span class="ico">ⓘ</span>关于</button>
@@ -273,6 +274,92 @@
             </div>
           </section>
 
+          <!-- -------------------------------------------------------------- AI -->
+          <section class="pane" id="pane-ai">
+            <div class="card">
+              <h3>独立触发键</h3>
+              <label class="check">
+                <input type="checkbox" id="aiEnabled" />
+                启用 AI 整理（按专用触发键说话时自动润色）
+              </label>
+              <div class="row" style="margin-top: 10px">
+                <label>AI 触发键</label>
+                <div class="inline">
+                  <span class="kbd" id="aiHotkeyName">右 Ctrl</span>
+                  <button type="button" class="ghost" id="btnAiHotkey">修改</button>
+                </div>
+              </div>
+              <p class="help">主触发键保持原样零延迟秒上屏；按住 AI 触发键说话，松开后自动经大模型去口头禅、纠错并整理后上屏（失败或超时自动回退原文，绝不丢字）。</p>
+            </div>
+
+            <div class="card">
+              <h3>模型服务</h3>
+              <div class="seg" id="aiProviderChips">
+                <button type="button" data-ai-provider="deepseek">DeepSeek（默认）</button>
+                <button type="button" data-ai-provider="openai">OpenAI 兼容</button>
+              </div>
+              <p class="help">两套配置独立保存，来回切换不丢凭证；只保存在本机配置目录里。</p>
+
+              <div class="ai-provider-panel" data-ai-for="deepseek" style="margin-top: 12px">
+                <label>DeepSeek API Key</label>
+                <div class="secret">
+                  <input id="aiDeepseekKey" type="password" spellcheck="false" placeholder="粘贴 DeepSeek 开放平台的 API Key" />
+                  <button type="button" class="reveal" data-target="aiDeepseekKey" title="显示明文" aria-label="显示明文"></button>
+                </div>
+                <details class="advanced">
+                  <summary>高级选项（Base URL / 模型）</summary>
+                  <div class="row">
+                    <label>Base URL</label>
+                    <input id="aiDeepseekBase" type="text" spellcheck="false" placeholder="https://api.deepseek.com" />
+                  </div>
+                  <div class="row">
+                    <label>模型</label>
+                    <input id="aiDeepseekModel" type="text" spellcheck="false" placeholder="deepseek-flash" />
+                  </div>
+                </details>
+                <p class="help" style="margin-top: 8px">
+                  还没有 API Key？
+                  <button type="button" class="linkbtn" data-url="https://platform.deepseek.com/api_keys">打开 DeepSeek 开放平台</button>
+                </p>
+              </div>
+
+              <div class="ai-provider-panel" data-ai-for="openai" style="margin-top: 12px" hidden>
+                <div class="row">
+                  <label>Base URL</label>
+                  <input id="aiOpenaiBase" type="text" spellcheck="false" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1" />
+                </div>
+                <div class="row">
+                  <label>API Key</label>
+                  <div class="secret" style="flex: 1">
+                    <input id="aiOpenaiKey" type="password" spellcheck="false" placeholder="本地模型（如 Ollama）可留空" />
+                    <button type="button" class="reveal" data-target="aiOpenaiKey" title="显示明文" aria-label="显示明文"></button>
+                  </div>
+                </div>
+                <div class="row">
+                  <label>模型</label>
+                  <input id="aiOpenaiModel" type="text" spellcheck="false" placeholder="qwen-turbo / gpt-4o-mini / llama3" />
+                </div>
+              </div>
+
+              <div class="inline" style="margin-top: 12px">
+                <button type="button" class="ghost" id="btnTestAi">测试连接</button>
+                <span class="help" id="aiTestResult">使用当前表单里的配置发送一句示例测试</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>整理风格与提示词</h3>
+              <div class="seg seg-wrap" id="aiPresetChips"></div>
+              <div class="row" id="aiCustomNameRow" style="margin-top: 10px" hidden>
+                <label>风格名称</label>
+                <input id="aiCustomName" type="text" spellcheck="false" placeholder="例如：邮件润色、英文翻译" />
+                <button type="button" class="ghost sm danger" id="btnDeleteAiPreset">删除</button>
+              </div>
+              <textarea id="aiPromptBox" class="prompt-box" rows="5" spellcheck="false" placeholder="输入自定义系统提示词…"></textarea>
+              <p class="help" id="aiPromptHint">当前使用内置预设提示词；点击「+ 新增风格」可创建多个自定义风格按钮。</p>
+            </div>
+          </section>
+
           <!-- ------------------------------------------------------------ phone -->
           <section class="pane" id="pane-phone">
             <div class="card">
@@ -344,7 +431,7 @@
               </label>
               <label class="check">
                 <input type="checkbox" id="expAsr" checked />
-                AI 服务与 API Key（豆包 / 千问 / 本地模型）
+                AI 服务与 API Key（识别服务 / AI 整理配置与自定义风格）
               </label>
               <label class="check">
                 <input type="checkbox" id="expHotwords" checked />

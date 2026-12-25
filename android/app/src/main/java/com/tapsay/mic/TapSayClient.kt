@@ -190,14 +190,15 @@ class TapSayClient {
      * time of the call; the actual acceptance is reported as [ClientEvent.Busy]
      * if the PC rejects the session.
      */
-    fun startSession(): Boolean {
+    fun startSession(aiPolish: Boolean = false): Boolean {
         if (!authReady) return false
+        val body = if (aiPolish) byteArrayOf(1) else EMPTY_BODY
         postToTx {
             if (!authReady) return@postToTx
             if (sessionState != SessionState.NONE) return@postToTx
             sessionState = SessionState.STARTING
             pendingAudio.clear()
-            if (!sendFrame(KIND_START, EMPTY_BODY)) {
+            if (!sendFrame(KIND_START, body)) {
                 sessionState = SessionState.NONE
                 pendingAudio.clear()
                 _events.tryEmit(ClientEvent.Error("无法开始录音，连接可能已断开"))

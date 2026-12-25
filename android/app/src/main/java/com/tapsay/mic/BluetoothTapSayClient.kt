@@ -221,14 +221,15 @@ class BluetoothTapSayClient(private val context: Context) {
         }
     }
 
-    fun startSession(): Boolean {
+    fun startSession(aiPolish: Boolean = false): Boolean {
         if (!authReady) return false
+        val body = if (aiPolish) byteArrayOf(1) else EMPTY
         postToTx {
             if (!authReady) return@postToTx
             if (sessionState != SessionState.NONE) return@postToTx
             sessionState = SessionState.STARTING
             pendingAudio.clear()
-            if (!writeFrame(KIND_START, EMPTY)) {
+            if (!writeFrame(KIND_START, body)) {
                 sessionState = SessionState.NONE
                 pendingAudio.clear()
                 _events.tryEmit(ClientEvent.Error("无法开始录音，蓝牙连接可能已断开"))

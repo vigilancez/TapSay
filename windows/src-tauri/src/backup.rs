@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
     OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
 };
 
-use crate::config::{AsrConfig, Config};
+use crate::config::{AiPolishConfig, AsrConfig, Config};
 use crate::history::HistoryItem;
 
 const BACKUP_FORMAT: &str = "tapsay-backup";
@@ -109,6 +109,8 @@ pub struct BackupFile {
     pub settings: Option<PortableSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asr: Option<AsrConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<AiPolishConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hotwords: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -137,6 +139,7 @@ pub fn build_backup(cfg: &Config, history: &[HistoryItem], opts: &ExportOptions)
         app_version: env!("CARGO_PKG_VERSION").into(),
         settings: opts.settings.then(|| PortableSettings::from(cfg)),
         asr: opts.asr.then(|| cfg.asr.clone()),
+        ai: opts.asr.then(|| cfg.ai.clone()),
         hotwords: opts.hotwords.then(|| cfg.clean_hotwords()),
         history: opts.history.then(|| history.to_vec()),
     }
@@ -160,6 +163,7 @@ pub fn read_backup(path: &Path) -> Result<BackupFile, String> {
     }
     if backup.settings.is_none()
         && backup.asr.is_none()
+        && backup.ai.is_none()
         && backup.hotwords.is_none()
         && backup.history.is_none()
     {
@@ -179,7 +183,7 @@ pub fn preview_of(path: &Path, backup: &BackupFile) -> BackupPreview {
         exported_at: backup.exported_at.clone(),
         app_version: backup.app_version.clone(),
         has_settings: backup.settings.is_some(),
-        has_asr: backup.asr.is_some(),
+        has_asr: backup.asr.is_some() || backup.ai.is_some(),
         has_hotwords: backup.hotwords.is_some(),
         hotwords_count: backup.hotwords.as_ref().map(|v| v.len()).unwrap_or(0),
         has_history: backup.history.is_some(),

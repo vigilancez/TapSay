@@ -386,10 +386,12 @@ fn handle_client(sock: SOCKET, addr: u64, shared: Arc<Shared>) {
 
         match kind {
             KIND_START => {
+                let ai_polish = body.first().copied() == Some(1);
                 let (reply_tx, reply_rx) = oneshot::channel();
-                let _ = shared
-                    .engine_tx
-                    .send(Msg::Remote(RemoteMsg::Start { reply: reply_tx }));
+                let _ = shared.engine_tx.send(Msg::Remote(RemoteMsg::Start {
+                    ai_polish,
+                    reply: reply_tx,
+                }));
                 let accepted = reply_rx.blocking_recv().unwrap_or(false);
                 if accepted {
                     in_session = true;

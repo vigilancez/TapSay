@@ -9,9 +9,15 @@ const TIME_FMT: &str = "%Y-%m-%d %H:%M:%S";
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HistoryItem {
     pub text: String,
+    /// Original unpolished ASR text when this item was processed by AI polish.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_text: Option<String>,
+    /// Preset id used for AI polish ("daily" | "formal" | "bullets" | "custom").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_preset: Option<String>,
     /// Local time, "2026-12-13 14:05:31"
     pub at: String,
-    /// "pc" | "phone"
+    /// "pc" | "pc-ai" | "phone"
     pub source: String,
     /// Recording length in milliseconds
     pub ms: u64,
@@ -86,6 +92,26 @@ pub fn clear(items: &mut Vec<HistoryItem>) {
     save(items);
 }
 
+/// Updates an existing history entry with a newly polished result while always preserving
+/// its original unpolished text, then persists to disk.
+pub fn update_polished(
+    items: &mut [HistoryItem],
+    index: usize,
+    raw_text: String,
+    polished_text: String,
+    preset: String,
+) -> bool {
+    let Some(entry) = items.get_mut(index) else {
+        return false;
+    };
+    entry.raw_text = Some(raw_text);
+    entry.text = polished_text;
+    entry.ai_preset = Some(preset);
+    entry.source = "pc-ai".to_string();
+    save(items);
+    true
+}
+
 /// Merges imported history entries into `items`, de-duplicating by `(at, text, source, ms)`,
 /// sorting newest first, applying retention/limit pruning, and persisting.
 pub fn merge(
@@ -120,6 +146,8 @@ mod tests {
     fn item(at: &str) -> HistoryItem {
         HistoryItem {
             text: "hi".into(),
+            raw_text: None,
+            ai_preset: None,
             at: at.into(),
             source: "pc".into(),
             ms: 1000,

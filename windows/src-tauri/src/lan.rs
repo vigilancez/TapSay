@@ -478,8 +478,10 @@ async fn handle_connection(
                 let body = &plain[1..];
                 match plain[0] {
                     KIND_START => {
+                        let ai_polish = body.first().copied() == Some(1);
                         let (reply_tx, reply_rx) = oneshot::channel();
                         let _ = shared.engine_tx.send(Msg::Remote(RemoteMsg::Start {
+                            ai_polish,
                             reply: reply_tx,
                         }));
                         let accepted = matches!(

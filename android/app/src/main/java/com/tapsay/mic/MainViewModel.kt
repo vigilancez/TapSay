@@ -33,6 +33,7 @@ data class MainUiState(
     val error: String? = null,
     val recording: Boolean = false,
     val latched: Boolean = false,
+    val aiPolish: Boolean = false,
     val level: Float = 0f,
     val elapsedSeconds: Int = 0,
     val notice: String? = null,
@@ -133,10 +134,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         networkClient.state.value is ClientState.Connected
     }
 
-    private fun startActiveSession(): Boolean = if (isBluetoothActive()) {
-        btClient.startSession()
-    } else {
-        networkClient.startSession()
+    private fun startActiveSession(): Boolean {
+        val ai = _uiState.value.aiPolish
+        return if (isBluetoothActive()) {
+            btClient.startSession(ai)
+        } else {
+            networkClient.startSession(ai)
+        }
+    }
+
+    fun toggleAiPolish() {
+        if (_uiState.value.recording) return
+        _uiState.update { it.copy(aiPolish = !it.aiPolish) }
     }
 
     private fun sendActiveAudio(pcm: ByteArray) {

@@ -32,9 +32,13 @@ const FINAL_TIMEOUT: Duration = Duration::from_secs(8);
 pub enum HotkeyEvent {
     Down,
     Up,
+    AiDown,
+    AiUp,
     Escape,
-    /// A key pressed while the settings window was rebinding the shortcut (0 = cancelled).
+    /// A key pressed while the settings window was rebinding the primary shortcut (0 = cancelled).
     Captured(u32),
+    /// A key pressed while the settings window was rebinding the AI polish shortcut (0 = cancelled).
+    CapturedAi(u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,7 +57,10 @@ impl Owner {
 }
 
 pub enum RemoteMsg {
-    Start { reply: oneshot::Sender<bool> },
+    Start {
+        ai_polish: bool,
+        reply: oneshot::Sender<bool>,
+    },
     Pcm(Vec<i16>),
     Stop,
     Cancel,
@@ -75,6 +82,7 @@ pub enum Msg {
 struct Recording {
     sid: u64,
     owner: Owner,
+    ai_polish: bool,
     /// True once a tap has switched this session into "click again to stop" mode.
     locked: bool,
     started: Instant,
@@ -89,6 +97,7 @@ struct Finishing {
     text: String,
     recorded_ms: u64,
     owner: Owner,
+    ai_polish: bool,
 }
 
 enum Phase {
@@ -127,22 +136,25 @@ impl Engine {
 
     fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Hotkey(HotkeyEvent::Down) => self.on_down(),
-            Msg::Hotkey(HotkeyEvent::Up) => self.on_up(),
+            Msg::Hotkey(HotkeyEvent::Down) => self.on_down(false),
+            Msg::Hotkey(HotkeyEvent::Up) => self.on_up(false),
+            Msg::Hotkey(HotkeyEvent::AiDown) => self.on_down(true),
+            Msg::Hotkey(HotkeyEvent::AiUp) => self.on_up(true),
             Msg::Hotkey(HotkeyEvent::Escape) => {
                 if matches!(self.phase, Phase::Recording(_)) {
                     self.cancel();
                 }
             }
             Msg::Hotkey(HotkeyEvent::Captured(vk)) => self.on_captured(vk),
-            Msg::Remote(RemoteMsg::Start { reply }) => {
+            Msg::Hotkey(HotkeyEvent::CapturedAi(vk)) => self.on_captured_ai(vk),
+            Msg::Remote(RemoteMsg::Start { ai_polish, reply }) => {
                 let ok = matches!(self.phase, Phase::Idle);
                 if !ok {
                     self.hint_busy();
                 }
                 let _ = reply.send(ok);
                 if ok {
-                    self.begin(Owner::Phone);
+                    self.begin(Owner::Phone, ai_polish);
                 }
             }
             Msg::Remote(RemoteMsg::Pcm(chunk)) => {
@@ -188,23 +200,37 @@ impl Engine {
 
     // ---------------------------------------------------------------- trigger
 
-    fn on_down(&mut self) {
+    fn on_down(&mut self, ai_polish: bool) {
         log::info(&format!(
-            "trigger down (foreground: {})",
+            "trigger down (ai={ai_polish}, foreground: {})",
             crate::winx::foreground_exe_name()
         ));
         match &self.phase {
-            Phase::Idle => self.begin(Owner::Pc),
-            Phase::Recording(rec) if rec.owner == Owner::Pc && rec.locked => self.stop(),
+            Phase::Idle => {
+                if ai_polish {
+                    let cfg = self.config();
+                    if !cfg.ai.enabled || !cfg.ai.is_configured() {
+                        self.flash("error", "", "请先在设置中配置 AI 整理服务");
+                        self.open_settings();
+                        return;
+                    }
+                }
+                self.begin(Owner::Pc, ai_polish);
+            }
+            Phase::Recording(rec)
+                if rec.owner == Owner::Pc && rec.locked && rec.ai_polish == ai_polish =>
+            {
+                self.stop()
+            }
             _ => self.hint_busy(),
         }
     }
 
-    fn on_up(&mut self) {
+    fn on_up(&mut self, ai_polish: bool) {
         let threshold = self.config().tap_threshold_ms;
         let mut should_stop = false;
         if let Phase::Recording(rec) = &mut self.phase {
-            if rec.owner == Owner::Pc && !rec.locked {
+            if rec.owner == Owner::Pc && !rec.locked && rec.ai_polish == ai_polish {
                 let held = rec.down_at.map(|t| t.elapsed()).unwrap_or_default();
                 if held.as_millis() as u64 >= threshold {
                     should_stop = true;
@@ -213,12 +239,12 @@ impl Engine {
                     rec.locked = true;
                     rec.down_at = None;
                     let text = rec.text.clone();
-                    overlay::emit_state(
-                        &self.shared.app,
-                        "listening",
-                        &text,
-                        "已锁定，再按一次结束",
-                    );
+                    let hint = if rec.ai_polish {
+                        "AI 整理 · 已锁定，再按一次结束"
+                    } else {
+                        "已锁定，再按一次结束"
+                    };
+                    overlay::emit_state(&self.shared.app, "listening", &text, hint);
                 }
             }
         }
@@ -232,14 +258,16 @@ impl Engine {
             log::info("hotkey capture cancelled");
             return;
         }
-        {
+        let ai_active = {
             let mut cfg = self.shared.cfg.lock().unwrap();
             cfg.hotkey_vk = vk;
             if let Err(e) = cfg.save() {
                 log::error(&format!("saving hotkey failed: {e:#}"));
             }
-        }
+            cfg.ai.active_hotkey_vk(vk)
+        };
         hotkey::set_hotkey(vk);
+        hotkey::set_ai_hotkey(ai_active);
         log::info(&format!("hotkey changed to vk={vk:#x}"));
         let _ = self.shared.app.emit_to(
             "settings",
@@ -248,9 +276,41 @@ impl Engine {
         );
     }
 
+    fn on_captured_ai(&mut self, vk: u32) {
+        if vk == 0 {
+            log::info("ai hotkey capture cancelled");
+            return;
+        }
+        let (conflict, active_vk) = {
+            let mut cfg = self.shared.cfg.lock().unwrap();
+            if vk == cfg.hotkey_vk {
+                (true, cfg.ai.active_hotkey_vk(cfg.hotkey_vk))
+            } else {
+                cfg.ai.hotkey_vk = vk;
+                if let Err(e) = cfg.save() {
+                    log::error(&format!("saving ai hotkey failed: {e:#}"));
+                }
+                (false, cfg.ai.active_hotkey_vk(cfg.hotkey_vk))
+            }
+        };
+        if !conflict {
+            hotkey::set_ai_hotkey(active_vk);
+            log::info(&format!("ai hotkey changed to vk={vk:#x}"));
+        }
+        let _ = self.shared.app.emit_to(
+            "settings",
+            "tapsay://ai-hotkey",
+            serde_json::json!({
+                "vk": vk,
+                "name": hotkey::key_name(vk),
+                "conflict": conflict,
+            }),
+        );
+    }
+
     // ---------------------------------------------------------------- session
 
-    fn begin(&mut self, owner: Owner) {
+    fn begin(&mut self, owner: Owner, ai_polish: bool) {
         if !matches!(self.phase, Phase::Idle) {
             self.hint_busy();
             return;
@@ -347,10 +407,14 @@ impl Engine {
             }
         }
 
-        log::info(&format!("session {sid} started by {}", owner.as_str()));
+        log::info(&format!(
+            "session {sid} started by {} (ai={ai_polish})",
+            owner.as_str()
+        ));
         self.phase = Phase::Recording(Recording {
             sid,
             owner,
+            ai_polish,
             locked: false,
             started: Instant::now(),
             down_at: Some(Instant::now()),
@@ -363,9 +427,11 @@ impl Engine {
             &self.shared.app,
             "listening",
             "",
-            match owner {
-                Owner::Pc => "松开结束，轻点锁定",
-                Owner::Phone => "手机录音中…",
+            match (owner, ai_polish) {
+                (Owner::Pc, true) => "AI 整理 · 松开结束，轻点锁定",
+                (Owner::Pc, false) => "松开结束，轻点锁定",
+                (Owner::Phone, true) => "手机 · AI 整理录音中…",
+                (Owner::Phone, false) => "手机录音中…",
             },
         );
         overlay::show(&self.shared.app);
@@ -404,6 +470,7 @@ impl Engine {
             text: text.clone(),
             recorded_ms,
             owner: rec.owner,
+            ai_polish: rec.ai_polish,
         });
         overlay::emit_state(&self.shared.app, "thinking", &text, "识别中…");
 
@@ -455,9 +522,19 @@ impl Engine {
                     if rec.sid == sid {
                         rec.text = text.clone();
                         let hint = if rec.locked {
-                            "已锁定，再按一次结束"
+                            if rec.ai_polish {
+                                "AI 整理 · 已锁定，再按一次结束"
+                            } else {
+                                "已锁定，再按一次结束"
+                            }
                         } else if rec.owner == Owner::Phone {
-                            "手机录音中…"
+                            if rec.ai_polish {
+                                "手机 · AI 整理录音中…"
+                            } else {
+                                "手机录音中…"
+                            }
+                        } else if rec.ai_polish {
+                            "AI 整理 · 松开结束，轻点锁定"
                         } else {
                             "松开结束，轻点锁定"
                         };
@@ -504,53 +581,58 @@ impl Engine {
             return;
         }
 
-        {
-            let mut items = self.shared.history.lock().unwrap();
-            history::push(
-                &mut items,
-                HistoryItem {
-                    text: text.clone(),
-                    at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
-                    source: fin.owner.as_str().to_string(),
-                    ms: fin.recorded_ms,
-                },
-                cfg.history_limit,
-                cfg.history_retention_days,
-            );
-        }
-
         self.epoch += 1;
         let epoch = self.epoch;
-        overlay::emit_state(&self.shared.app, "typing", &text, "上屏中…");
+        let should_polish = fin.ai_polish
+            && cfg.ai.is_configured()
+            && (fin.owner == Owner::Phone || cfg.ai.enabled);
 
-        let app = self.shared.app.clone();
-        let tx = self.shared.engine_tx.clone();
-        let payload = text;
-        let richedit_direct = cfg.richedit_direct_insert;
-        let use_clipboard = cfg.is_clipboard_mode();
-        let restore_delay_ms = cfg.clipboard_restore_delay_ms;
-        tauri::async_runtime::spawn_blocking(move || {
-            let units = payload.encode_utf16().count();
-            let sent = typer::type_text(
-                &payload,
-                richedit_direct,
-                use_clipboard,
-                restore_delay_ms,
-            );
-            log::info(&format!(
-                "typed {sent}/{units} utf-16 units (mode={})",
-                if use_clipboard { "clipboard" } else { "sendinput" }
-            ));
-            if sent == 0 {
-                overlay::emit_state(&app, "error", "", "上屏失败：目标窗口可能以更高权限运行");
-                return;
-            }
-            if sent < units {
-                overlay::emit_state(&app, "error", "", "部分文字被目标窗口拒收");
-                return;
-            }
-            let _ = tx.send(Msg::Typed(epoch));
-        });
+        if should_polish {
+            overlay::emit_state(&self.shared.app, "thinking", &text, "AI 整理中…");
+            let shared = self.shared.clone();
+            let recorded_ms = fin.recorded_ms;
+            let owner = fin.owner;
+            let preset_used = cfg.ai.preset.clone();
+            tauri::async_runtime::spawn(async move {
+                let (final_text, raw_text, ai_preset, source) =
+                    match crate::ai_polish::polish(&cfg.ai, &text).await {
+                        Ok(polished) => {
+                            log::info(&format!(
+                                "ai polish ok (in={} chars, out={} chars)",
+                                text.chars().count(),
+                                polished.chars().count()
+                            ));
+                            (polished, Some(text), Some(preset_used), "pc-ai".to_string())
+                        }
+                        Err(e) => {
+                            log::warn(&format!("ai polish failed, falling back to raw text: {e}"));
+                            (text, None, None, owner.as_str().to_string())
+                        }
+                    };
+                record_and_type(
+                    shared,
+                    cfg,
+                    final_text,
+                    raw_text,
+                    ai_preset,
+                    source,
+                    recorded_ms,
+                    epoch,
+                );
+            });
+            return;
+        }
+
+        record_and_type(
+            self.shared.clone(),
+            cfg,
+            text,
+            None,
+            None,
+            fin.owner.as_str().to_string(),
+            fin.recorded_ms,
+            epoch,
+        );
     }
 
     /// Types text composed directly on the phone (using the phone's own IME/voice input)
@@ -566,6 +648,8 @@ impl Engine {
                 &mut items,
                 HistoryItem {
                     text: text.clone(),
+                    raw_text: None,
+                    ai_preset: None,
                     at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
                     source: Owner::Phone.as_str().to_string(),
                     ms: 0,
@@ -648,6 +732,64 @@ impl Engine {
     fn open_settings(&self) {
         crate::settings_window::open(&self.shared.app);
     }
+}
+
+fn record_and_type(
+    shared: Arc<Shared>,
+    cfg: Config,
+    text: String,
+    raw_text: Option<String>,
+    ai_preset: Option<String>,
+    source: String,
+    recorded_ms: u64,
+    epoch: u64,
+) {
+    {
+        let mut items = shared.history.lock().unwrap();
+        history::push(
+            &mut items,
+            HistoryItem {
+                text: text.clone(),
+                raw_text,
+                ai_preset,
+                at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+                source,
+                ms: recorded_ms,
+            },
+            cfg.history_limit,
+            cfg.history_retention_days,
+        );
+    }
+
+    overlay::emit_state(&shared.app, "typing", &text, "上屏中…");
+
+    let app = shared.app.clone();
+    let tx = shared.engine_tx.clone();
+    let richedit_direct = cfg.richedit_direct_insert;
+    let use_clipboard = cfg.is_clipboard_mode();
+    let restore_delay_ms = cfg.clipboard_restore_delay_ms;
+    tauri::async_runtime::spawn_blocking(move || {
+        let units = text.encode_utf16().count();
+        let sent = typer::type_text(
+            &text,
+            richedit_direct,
+            use_clipboard,
+            restore_delay_ms,
+        );
+        log::info(&format!(
+            "typed {sent}/{units} utf-16 units (mode={})",
+            if use_clipboard { "clipboard" } else { "sendinput" }
+        ));
+        if sent == 0 {
+            overlay::emit_state(&app, "error", "", "上屏失败：目标窗口可能以更高权限运行");
+            return;
+        }
+        if sent < units {
+            overlay::emit_state(&app, "error", "", "部分文字被目标窗口拒收");
+            return;
+        }
+        let _ = tx.send(Msg::Typed(epoch));
+    });
 }
 
 /// Sentence punctuation that gets replaced by a space when the option is on.

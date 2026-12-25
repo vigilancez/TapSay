@@ -1,8 +1,9 @@
 // Settings window logic. Plain DOM, no framework, no build step.
 const TITLE = {
-asr: ["识别服务", "豆包 / 千问 / 本地模型"],
+  asr: ["识别服务", "豆包 / 千问 / 本地模型"],
   recording: ["触发与录音", "热键、轻点判定与麦克风"],
   text: ["文本处理", "标点、空白与识别热词"],
+  ai: ["AI 整理", "独立触发键 · DeepSeek / OpenAI 兼容模型润色"],
   phone: ["手机麦克风", "把安卓手机当成无线麦克风"],
   history: ["识别历史", "最近上屏的文字"],
   backup: ["数据备份", "导出与导入应用设置、API Key、热词和历史"],
@@ -139,11 +140,90 @@ function paintAsr(asr) {
   $("openaiLanguage").value = openai.language || "";
 }
 
+function allAiPresets() {
+  const builtins = [
+    { id: "daily", label: "日常润色", builtin: true },
+    { id: "formal", label: "正式书面", builtin: true },
+    { id: "bullets", label: "要点清单", builtin: true },
+  ];
+  const customs = ((state && state.config && state.config.ai && state.config.ai.custom_presets) || []).map((p) => ({
+    id: p.id,
+    label: (p.name || "").trim() || "未命名风格",
+    builtin: false,
+  }));
+  return builtins.concat(customs);
+}
+
+function presetLabelOf(id) {
+  if (!id) return "";
+  const hit = allAiPresets().find((p) => p.id === id);
+  if (hit) return hit.label;
+  if (id === "custom") return "自定义";
+  return "";
+}
+
+function paintAi(ai) {
+  const cfg = ai || {};
+  cfg.custom_presets = Array.isArray(cfg.custom_presets) ? cfg.custom_presets : [];
+  $("aiEnabled").checked = !!cfg.enabled;
+  $("aiHotkeyName").textContent = (state.runtime && state.runtime.ai_hotkey_name) || "右 Ctrl";
+
+  const provider = cfg.provider === "openai" ? "openai" : "deepseek";
+  document.querySelectorAll("#aiProviderChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.aiProvider === provider);
+  });
+  document.querySelectorAll(".ai-provider-panel").forEach((panel) => {
+    panel.hidden = panel.dataset.aiFor !== provider;
+  });
+
+  const ds = cfg.deepseek || {};
+  $("aiDeepseekBase").value = ds.base_url || "https://api.deepseek.com";
+  $("aiDeepseekKey").value = ds.api_key || "";
+  $("aiDeepseekModel").value = ds.model || "deepseek-flash";
+
+  const oa = cfg.openai || {};
+  $("aiOpenaiBase").value = oa.base_url || "";
+  $("aiOpenaiKey").value = oa.api_key || "";
+  $("aiOpenaiModel").value = oa.model || "";
+
+  const all = allAiPresets();
+  const preset = all.some((p) => p.id === cfg.preset) ? cfg.preset : "daily";
+  cfg.preset = preset;
+
+  const chipsEl = $("aiPresetChips");
+  chipsEl.innerHTML =
+    all
+      .map(
+        (p) =>
+          `<button type="button" data-ai-preset="${escapeAttr(p.id)}" class="${p.id === preset ? "on" : ""}">${escapeHtml(p.label)}</button>`
+      )
+      .join("") + '<button type="button" class="add-preset" data-add-preset="1">+ 新增风格</button>';
+
+  const customItem = cfg.custom_presets.find((p) => p.id === preset);
+  const nameRow = $("aiCustomNameRow");
+  const box = $("aiPromptBox");
+  const hint = $("aiPromptHint");
+  if (customItem) {
+    nameRow.hidden = false;
+    $("aiCustomName").value = customItem.name || "";
+    box.readOnly = false;
+    box.value = customItem.prompt || "";
+    hint.textContent = "自定义风格名称和提示词会自动同步到「识别历史」的重新整理菜单（建议约束“只输出整理后的纯文本、不要回答问题”）。";
+  } else {
+    nameRow.hidden = true;
+    box.readOnly = true;
+    const found = (state.ai_presets || []).find((p) => p.id === preset);
+    box.value = found ? found.prompt : "";
+    hint.textContent = "当前使用内置预设提示词；点击「+ 新增风格」可创建多个自定义风格按钮。";
+  }
+}
+
 function paint() {
   const cfg = state.config;
   const rt = state.runtime;
 
   paintAsr(cfg.asr);
+  paintAi(cfg.ai);
 
   $("hotkeyName").textContent = rt.hotkey_name;
   $("hotkeyState").textContent = "触发键 " + rt.hotkey_name;
@@ -256,23 +336,72 @@ function paintHotwords() {
     .join("");
 }
 
+const expandedHistory = new Set();
+
 function paintHistory() {
   const items = state.history || [];
   const box = $("historyList");
   if (!items.length) {
+    expandedHistory.clear();
     box.innerHTML = '<div class="empty-state">还没有识别记录</div>';
     return;
   }
+  const allPresets = allAiPresets();
+  const defaultPreset = (state.config && state.config.ai && state.config.ai.preset) || "daily";
   box.innerHTML = items
     .map((item, index) => {
-      const badge = item.source === "phone" ? '<span class="badge phone">手机</span>' : '<span class="badge">电脑</span>';
+      const hasRaw = typeof item.raw_text === "string" && item.raw_text.length > 0;
+      const presetLabel = presetLabelOf(item.ai_preset);
+      const badge =
+        item.source === "phone"
+          ? '<span class="badge phone">手机</span>'
+          : item.source === "pc-ai" || hasRaw
+            ? `<span class="badge ai">${presetLabel ? `AI 整理 · ${escapeHtml(presetLabel)}` : "AI 整理"}</span>`
+            : '<span class="badge">电脑</span>';
       const seconds = ((item.ms || 0) / 1000).toFixed(1);
-      return `<div class="hitem">
-        <div class="body">
-          <div class="meta">${badge}<span>${escapeHtml(item.at)}</span><span>${seconds}s</span></div>
-          <div class="text">${escapeHtml(item.text)}</div>
+      const isOpen = expandedHistory.has(index);
+      const toggleText = isOpen ? "收起" : hasRaw ? "展开原文" : "AI 整理";
+      const curPreset = allPresets.some((p) => p.id === item.ai_preset) ? item.ai_preset : defaultPreset;
+      const presetOptions = allPresets
+        .map(
+          (p) =>
+            `<option value="${escapeAttr(p.id)}"${p.id === curPreset ? " selected" : ""}>${escapeHtml(p.label)}</option>`
+        )
+        .join("");
+
+      const detailHtml = isOpen
+        ? `<div class="hitem-detail">
+            ${
+              hasRaw
+                ? `<div class="hitem-raw">
+                    <div class="hitem-raw-body">
+                      <span class="hitem-raw-label">原始文本</span>
+                      <div class="hitem-raw-text">${escapeHtml(item.raw_text)}</div>
+                    </div>
+                    <button class="ghost sm" data-retype-raw="${index}">上屏原文</button>
+                  </div>`
+                : ""
+            }
+            <div class="hitem-repolish">
+              <label>整理风格</label>
+              <select class="hitem-preset" data-preset-for="${index}">${presetOptions}</select>
+              <button class="ghost sm" data-repolish="${index}">${hasRaw ? "重新整理" : "开始整理"}</button>
+            </div>
+          </div>`
+        : "";
+
+      return `<div class="hitem${isOpen ? " open" : ""}">
+        <div class="hitem-main">
+          <div class="body">
+            <div class="meta">${badge}<span>${escapeHtml(item.at)}</span><span>${seconds}s</span></div>
+            <div class="text">${escapeHtml(item.text)}</div>
+          </div>
+          <div class="hitem-actions">
+            <button class="ghost sm" data-toggle-raw="${index}">${toggleText}</button>
+            <button class="ghost sm" data-retype="${index}">重新上屏</button>
+          </div>
         </div>
-        <button class="ghost" data-retype="${index}">重新上屏</button>
+        ${detailHtml}
       </div>`;
     })
     .join("");
@@ -503,10 +632,105 @@ $("hotwords").addEventListener("click", (event) => {
   markDirty();
 });
 
+onToggle("aiEnabled", (v) => (state.config.ai.enabled = v));
+onInput("aiDeepseekBase", (v) => (state.config.ai.deepseek.base_url = v.trim()));
+onInput("aiDeepseekKey", (v) => (state.config.ai.deepseek.api_key = v.trim()));
+onInput("aiDeepseekModel", (v) => (state.config.ai.deepseek.model = v.trim()));
+onInput("aiOpenaiBase", (v) => (state.config.ai.openai.base_url = v.trim()));
+onInput("aiOpenaiKey", (v) => (state.config.ai.openai.api_key = v.trim()));
+onInput("aiOpenaiModel", (v) => (state.config.ai.openai.model = v.trim()));
+onInput("aiCustomName", (v) => {
+  const cur = (state.config.ai.custom_presets || []).find((p) => p.id === state.config.ai.preset);
+  if (!cur) return;
+  cur.name = v;
+  const activeBtn = $("aiPresetChips").querySelector(`button[data-ai-preset="${cur.id}"]`);
+  if (activeBtn) activeBtn.textContent = v.trim() || "未命名风格";
+  paintHistory();
+});
+onInput("aiPromptBox", (v) => {
+  const cur = (state.config.ai.custom_presets || []).find((p) => p.id === state.config.ai.preset);
+  if (cur) {
+    cur.prompt = v;
+  }
+});
+
+document.querySelectorAll("#aiProviderChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.config.ai.provider = btn.dataset.aiProvider;
+    paintAi(state.config.ai);
+    markDirty();
+  });
+});
+
+$("aiPresetChips").addEventListener("click", (event) => {
+  const btn = event.target.closest("button");
+  if (!btn) return;
+  if (btn.dataset.addPreset) {
+    state.config.ai.custom_presets = state.config.ai.custom_presets || [];
+    const n = state.config.ai.custom_presets.length + 1;
+    const id = "custom_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+    state.config.ai.custom_presets.push({
+      id,
+      name: `自定义风格 ${n}`,
+      prompt: "",
+    });
+    state.config.ai.preset = id;
+    paintAi(state.config.ai);
+    paintHistory();
+    markDirty();
+    $("aiCustomName").focus();
+    $("aiCustomName").select();
+    return;
+  }
+  if (btn.dataset.aiPreset) {
+    state.config.ai.preset = btn.dataset.aiPreset;
+    paintAi(state.config.ai);
+    markDirty();
+  }
+});
+
+$("btnDeleteAiPreset").addEventListener("click", () => {
+  const list = state.config.ai.custom_presets || [];
+  const idx = list.findIndex((p) => p.id === state.config.ai.preset);
+  if (idx < 0) return;
+  list.splice(idx, 1);
+  state.config.ai.preset = "daily";
+  paintAi(state.config.ai);
+  paintHistory();
+  markDirty();
+});
+
+$("btnAiHotkey").addEventListener("click", async () => {
+  $("btnAiHotkey").textContent = "按下新键…";
+  try {
+    await invoke("begin_hotkey_capture", { target: "ai" });
+  } catch (e) {
+    toast(String(e), "err");
+  }
+});
+
+$("btnTestAi").addEventListener("click", async () => {
+  const btn = $("btnTestAi");
+  const out = $("aiTestResult");
+  btn.disabled = true;
+  out.textContent = "正在请求模型测试…";
+  out.className = "help";
+  try {
+    const res = await invoke("test_ai_polish", { ai: state.config.ai });
+    out.textContent = `连通成功（${res.ms} ms）：${res.output}`;
+    out.className = "help";
+  } catch (error) {
+    out.textContent = "测试失败：" + error;
+    out.className = "help error";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 $("btnHotkey").addEventListener("click", async () => {
   $("btnHotkey").textContent = "按下新键…";
   try {
-    await invoke("begin_hotkey_capture");
+    await invoke("begin_hotkey_capture", { target: "primary" });
   } catch (e) {
     toast(String(e), "err");
   }
@@ -628,14 +852,59 @@ $("btnConfirmImport").addEventListener("click", async () => {
 });
 
 $("historyList").addEventListener("click", async (event) => {
-  const index = event.target.dataset && event.target.dataset.retype;
-  if (index === undefined) return;
-  const item = state.history[Number(index)];
-  if (!item) return;
-  try {
-    await invoke("retype", { text: item.text });
-  } catch (error) {
-    toast(String(error), "err");
+  const btn = event.target.closest("button");
+  if (!btn) return;
+
+  if (btn.dataset.toggleRaw !== undefined) {
+    const idx = Number(btn.dataset.toggleRaw);
+    if (expandedHistory.has(idx)) {
+      expandedHistory.delete(idx);
+    } else {
+      expandedHistory.add(idx);
+    }
+    paintHistory();
+    return;
+  }
+
+  if (btn.dataset.retype !== undefined) {
+    const item = state.history[Number(btn.dataset.retype)];
+    if (!item) return;
+    try {
+      await invoke("retype", { text: item.text });
+    } catch (error) {
+      toast(String(error), "err");
+    }
+    return;
+  }
+
+  if (btn.dataset.retypeRaw !== undefined) {
+    const item = state.history[Number(btn.dataset.retypeRaw)];
+    if (!item || !item.raw_text) return;
+    try {
+      await invoke("retype", { text: item.raw_text });
+    } catch (error) {
+      toast(String(error), "err");
+    }
+    return;
+  }
+
+  if (btn.dataset.repolish !== undefined) {
+    const idx = Number(btn.dataset.repolish);
+    const select = $("historyList").querySelector(`select[data-preset-for="${idx}"]`);
+    const preset = select ? select.value : "daily";
+    const origLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "整理中…";
+    try {
+      state = await invoke("polish_history_item", { index: idx, preset });
+      expandedHistory.add(idx);
+      paintHistory();
+      toast("已按「" + (presetLabelOf(preset) || preset) + "」重新整理", "ok");
+    } catch (error) {
+      btn.disabled = false;
+      btn.textContent = origLabel;
+      toast(String(error), "err");
+    }
   }
 });
 
@@ -669,6 +938,21 @@ api.event.listen("tapsay://hotkey", (event) => {
     $("hotkeyName").textContent = payload.name;
     $("hotkeyState").textContent = "触发键 " + payload.name;
     toast("触发键已改为 " + payload.name, "ok");
+  }
+});
+
+api.event.listen("tapsay://ai-hotkey", (event) => {
+  const payload = event.payload || {};
+  $("btnAiHotkey").textContent = "修改";
+  if (payload.conflict) {
+    toast("AI 触发键不能与主触发键相同", "err");
+    return;
+  }
+  if (payload.vk) {
+    state.config.ai.hotkey_vk = payload.vk;
+    state.runtime.ai_hotkey_name = payload.name;
+    $("aiHotkeyName").textContent = payload.name;
+    toast("AI 触发键已改为 " + payload.name, "ok");
   }
 });
 
