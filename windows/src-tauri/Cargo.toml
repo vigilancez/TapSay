@@ -1,6 +1,6 @@
 [package]
 name = "tapsay"
-version = "1.2.0"
+version = "1.2.1"
 description = "TapSay - voice input that types via simulated keystrokes (never touches the clipboard)"
 edition = "2021"
 rust-version = "1.77"

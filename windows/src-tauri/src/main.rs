@@ -112,6 +112,7 @@ fn main() {
         .on_window_event(|window, event| {
             // Closing settings really destroys it; the process keeps running.
             if let tauri::WindowEvent::Destroyed = event {
+                hotkey::set_capture_suspended(false);
                 log::info(&format!("window {} destroyed", window.label()));
             }
         })
@@ -123,6 +124,7 @@ fn main() {
             commands::reset_pairing,
             commands::retype,
             commands::begin_hotkey_capture,
+            commands::finish_hotkey_capture,
             commands::test_ai_polish,
             commands::polish_history_item,
             commands::open_url,

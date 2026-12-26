@@ -5,7 +5,7 @@
   <p>Speak directly with your PC microphone, or turn your Android phone into a wireless mic over LAN, Tailscale, or Classic Bluetooth.</p>
   <p>
     <a href="https://vigilancez.github.io/TapSay/"><strong>Website</strong></a> ·
-    <a href="https://github.com/vigilancez/TapSay/releases/latest"><strong>Download v1.2.0</strong></a> ·
+    <a href="https://github.com/vigilancez/TapSay/releases/latest"><strong>Download v1.2.1</strong></a> ·
     <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
   </p>
 </div>
@@ -33,9 +33,9 @@ Get the latest binaries from [GitHub Releases](https://github.com/vigilancez/Tap
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| Windows (x64) | `TapSay-1.2.0-win64-setup.exe` | Bilingual (ZH/EN) installer with Start Menu / Desktop shortcuts |
-| Windows (x64) | `TapSay-1.2.0-win64.exe` | Single-file portable executable, zero install |
-| Android 8.0+ | `TapSayMic-1.2.0.apk` | Signed release APK for wireless mic & phone IME send |
+| Windows (x64) | `TapSay-1.2.1-win64-setup.exe` | Bilingual (ZH/EN) installer with Start Menu / Desktop shortcuts |
+| Windows (x64) | `TapSay-1.2.1-win64.exe` | Single-file portable executable, zero install |
+| Android 8.0+ | `TapSayMic-1.2.1.apk` | Signed release APK for wireless mic & phone IME send |
 
 ## Quick Start
 

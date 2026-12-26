@@ -35,6 +35,8 @@ static RDP_COMPAT_ENABLED: AtomicBool = AtomicBool::new(false);
 pub static CAPTURE_ESC: AtomicBool = AtomicBool::new(false);
 /// Capture mode: 0 = off, 1 = primary hotkey, 2 = AI polish hotkey.
 static CAPTURE_MODE: AtomicU32 = AtomicU32::new(0);
+/// Temporarily lets all keys pass through to the settings window while it captures a new hotkey.
+static SUSPEND_FOR_CAPTURE: AtomicBool = AtomicBool::new(false);
 static SENDER: OnceLock<UnboundedSender<Msg>> = OnceLock::new();
 
 pub fn set_hotkey(vk: u32) {
@@ -51,8 +53,16 @@ pub fn set_rdp_compat(enabled: bool) {
     RDP_COMPAT_ENABLED.store(enabled, Ordering::SeqCst);
 }
 
+pub fn set_capture_suspended(suspended: bool) {
+    SUSPEND_FOR_CAPTURE.store(suspended, Ordering::SeqCst);
+    if suspended {
+        HOTKEY_HELD.store(false, Ordering::SeqCst);
+        AI_HOTKEY_HELD.store(false, Ordering::SeqCst);
+    }
+}
+
 pub fn begin_capture(ai_target: bool) {
-    CAPTURE_MODE.store(if ai_target { 2 } else { 1 }, Ordering::SeqCst);
+    set_capture_suspended(true);
     crate::log::info(if ai_target {
         "ai hotkey capture armed"
     } else {
@@ -68,31 +78,36 @@ fn send(msg: Msg) {
 
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
+        if SUSPEND_FOR_CAPTURE.load(Ordering::Relaxed) {
+            return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+        }
         let kb = &*(lparam as *const KBDLLHOOKSTRUCT);
+        let msg = wparam as u32;
+        let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+        let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+        let vk = kb.vkCode;
+
+        // While actively capturing a new shortcut, accept any keydown (including keys
+        // remapped by keyboard drivers, PowerToys, or RDP) since TapSay is not typing.
+        let capture_mode = CAPTURE_MODE.load(Ordering::Relaxed);
+        if capture_mode != 0 {
+            if down {
+                CAPTURE_MODE.store(0, Ordering::SeqCst);
+                let captured = if vk == VK_ESCAPE { 0 } else { vk };
+                if capture_mode == 2 {
+                    send(Msg::Hotkey(HotkeyEvent::CapturedAi(captured)));
+                } else {
+                    send(Msg::Hotkey(HotkeyEvent::Captured(captured)));
+                }
+            }
+            return 1;
+        }
+
         // Injected keystrokes are ignored so our own SendInput typing can never retrigger
         // a session. Debug builds accept them, which lets the shortcut be exercised by
         // automation.
         let injected = kb.flags & LLKHF_INJECTED != 0;
         if !injected || cfg!(debug_assertions) {
-            let msg = wparam as u32;
-            let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-            let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
-            let vk = kb.vkCode;
-
-            let capture_mode = CAPTURE_MODE.load(Ordering::Relaxed);
-            if capture_mode != 0 {
-                if down {
-                    CAPTURE_MODE.store(0, Ordering::SeqCst);
-                    let captured = if vk == VK_ESCAPE { 0 } else { vk };
-                    if capture_mode == 2 {
-                        send(Msg::Hotkey(HotkeyEvent::CapturedAi(captured)));
-                    } else {
-                        send(Msg::Hotkey(HotkeyEvent::Captured(captured)));
-                    }
-                }
-                return 1;
-            }
-
             if vk == HOTKEY_VK.load(Ordering::Relaxed) && (down || up) {
                 if down {
                     // filter auto-repeat

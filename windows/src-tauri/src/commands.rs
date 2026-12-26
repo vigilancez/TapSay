@@ -212,6 +212,65 @@ pub fn begin_hotkey_capture(target: Option<String>) {
 }
 
 #[tauri::command]
+pub fn finish_hotkey_capture(
+    state: SharedState<'_>,
+    vk: u32,
+    target: Option<String>,
+) -> serde_json::Value {
+    hotkey::set_capture_suspended(false);
+    let is_ai = target.as_deref() == Some("ai");
+    if vk == 0 {
+        log::info(if is_ai {
+            "ai hotkey capture cancelled"
+        } else {
+            "hotkey capture cancelled"
+        });
+        return serde_json::json!({ "vk": 0, "cancelled": true });
+    }
+
+    let shared = state.inner();
+    if is_ai {
+        let (conflict, active_vk) = {
+            let mut cfg = shared.cfg.lock().unwrap();
+            if vk == cfg.hotkey_vk {
+                (true, cfg.ai.active_hotkey_vk(cfg.hotkey_vk))
+            } else {
+                cfg.ai.hotkey_vk = vk;
+                if let Err(e) = cfg.save() {
+                    log::error(&format!("saving ai hotkey failed: {e:#}"));
+                }
+                (false, cfg.ai.active_hotkey_vk(cfg.hotkey_vk))
+            }
+        };
+        if !conflict {
+            hotkey::set_ai_hotkey(active_vk);
+            log::info(&format!("ai hotkey changed to vk={vk:#x}"));
+        }
+        serde_json::json!({
+            "vk": vk,
+            "name": hotkey::key_name(vk),
+            "conflict": conflict,
+        })
+    } else {
+        let ai_active = {
+            let mut cfg = shared.cfg.lock().unwrap();
+            cfg.hotkey_vk = vk;
+            if let Err(e) = cfg.save() {
+                log::error(&format!("saving hotkey failed: {e:#}"));
+            }
+            cfg.ai.active_hotkey_vk(vk)
+        };
+        hotkey::set_hotkey(vk);
+        hotkey::set_ai_hotkey(ai_active);
+        log::info(&format!("hotkey changed to vk={vk:#x}"));
+        serde_json::json!({
+            "vk": vk,
+            "name": hotkey::key_name(vk),
+        })
+    }
+}
+
+#[tauri::command]
 pub async fn test_ai_polish(ai: AiPolishConfig) -> Result<serde_json::Value, String> {
     let (output, ms) = crate::ai_polish::test_connection(&ai).await?;
     Ok(serde_json::json!({ "output": output, "ms": ms }))

@@ -709,14 +709,123 @@ $("btnDeleteAiPreset").addEventListener("click", () => {
   markDirty();
 });
 
-$("btnAiHotkey").addEventListener("click", async () => {
-  $("btnAiHotkey").textContent = "按下新键…";
+let activeCaptureTarget = null;
+
+function eventToWin32Vk(event) {
+  switch (event.code) {
+    case "Escape":
+      return 0;
+    case "AltLeft":
+      return 0xa4;
+    case "AltRight":
+      return 0xa5;
+    case "ControlLeft":
+      return 0xa2;
+    case "ControlRight":
+      return 0xa3;
+    case "ShiftLeft":
+      return 0xa0;
+    case "ShiftRight":
+      return 0xa1;
+    case "ContextMenu":
+      return 0x5d;
+    case "CapsLock":
+      return 0x14;
+    case "Pause":
+      return 0x13;
+    case "ScrollLock":
+      return 0x91;
+    case "Insert":
+      return 0x2d;
+    case "Home":
+      return 0x24;
+    case "PageUp":
+      return 0x21;
+    case "PageDown":
+      return 0x22;
+    case "Backquote":
+      return 0xc0;
+    default:
+      break;
+  }
+  const kc = event.keyCode || 0;
+  // Fallback for modifier keys if event.code wasn't matched
+  if (kc === 18) return event.location === 2 ? 0xa5 : 0xa4;
+  if (kc === 17) return event.location === 2 ? 0xa3 : 0xa2;
+  if (kc === 16) return event.location === 2 ? 0xa1 : 0xa0;
+  return kc;
+}
+
+async function stopCapture(vk) {
+  const target = activeCaptureTarget;
+  if (!target) return;
+  activeCaptureTarget = null;
+  window.removeEventListener("keydown", onCaptureKeyDown, true);
+  $("btnHotkey").textContent = "修改";
+  $("btnAiHotkey").textContent = "修改";
   try {
-    await invoke("begin_hotkey_capture", { target: "ai" });
+    const res = await invoke("finish_hotkey_capture", { vk, target });
+    if (!res || res.cancelled) {
+      toast("已取消修改", "ok");
+      return;
+    }
+    if (target === "ai") {
+      if (res.conflict) {
+        toast("AI 触发键不能与主触发键相同", "err");
+        return;
+      }
+      if (res.vk) {
+        state.config.ai.hotkey_vk = res.vk;
+        state.runtime.ai_hotkey_name = res.name;
+        $("aiHotkeyName").textContent = res.name;
+        toast("AI 触发键已改为 " + res.name, "ok");
+      }
+    } else if (res.vk) {
+      state.config.hotkey_vk = res.vk;
+      state.runtime.hotkey_name = res.name;
+      $("hotkeyName").textContent = res.name;
+      $("hotkeyState").textContent = "触发键 " + res.name;
+      toast("触发键已改为 " + res.name, "ok");
+    }
   } catch (e) {
     toast(String(e), "err");
   }
-});
+}
+
+function onCaptureKeyDown(event) {
+  if (!activeCaptureTarget) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.repeat) return;
+  const vk = eventToWin32Vk(event);
+  if (vk === 0 || vk > 0) {
+    stopCapture(vk);
+  }
+}
+
+async function startCapture(target) {
+  if (activeCaptureTarget === target) {
+    await stopCapture(0);
+    return;
+  }
+  if (activeCaptureTarget) {
+    await stopCapture(0);
+  }
+  activeCaptureTarget = target;
+  const btn = target === "ai" ? $("btnAiHotkey") : $("btnHotkey");
+  btn.blur();
+  btn.textContent = "按下新键…";
+  try {
+    await invoke("begin_hotkey_capture", { target });
+    window.addEventListener("keydown", onCaptureKeyDown, true);
+  } catch (e) {
+    activeCaptureTarget = null;
+    btn.textContent = "修改";
+    toast(String(e), "err");
+  }
+}
+
+$("btnAiHotkey").addEventListener("click", () => startCapture("ai"));
 
 $("btnTestAi").addEventListener("click", async () => {
   const btn = $("btnTestAi");
@@ -736,14 +845,7 @@ $("btnTestAi").addEventListener("click", async () => {
   }
 });
 
-$("btnHotkey").addEventListener("click", async () => {
-  $("btnHotkey").textContent = "按下新键…";
-  try {
-    await invoke("begin_hotkey_capture", { target: "primary" });
-  } catch (e) {
-    toast(String(e), "err");
-  }
-});
+$("btnHotkey").addEventListener("click", () => startCapture("primary"));
 
 $("btnSave").addEventListener("click", save);
 
@@ -950,6 +1052,10 @@ $("btnQuit").addEventListener("click", () => invoke("quit_app"));
 api.event.listen("tapsay://hotkey", (event) => {
   const payload = event.payload || {};
   $("btnHotkey").textContent = "修改";
+  if (payload.cancelled) {
+    toast("已取消修改", "ok");
+    return;
+  }
   if (payload.vk) {
     state.config.hotkey_vk = payload.vk;
     state.runtime.hotkey_name = payload.name;
@@ -962,6 +1068,10 @@ api.event.listen("tapsay://hotkey", (event) => {
 api.event.listen("tapsay://ai-hotkey", (event) => {
   const payload = event.payload || {};
   $("btnAiHotkey").textContent = "修改";
+  if (payload.cancelled) {
+    toast("已取消修改", "ok");
+    return;
+  }
   if (payload.conflict) {
     toast("AI 触发键不能与主触发键相同", "err");
     return;

@@ -5,7 +5,7 @@
   <p>可用电脑端的麦克风直接输入，也可以通过局域网、Tailscale 或蓝牙把手机变成无线麦克风输入。</p>
   <p>
     <a href="https://vigilancez.github.io/TapSay/"><strong>官方网站</strong></a> ·
-    <a href="https://github.com/vigilancez/TapSay/releases/latest"><strong>下载 v1.2.0</strong></a> ·
+    <a href="https://github.com/vigilancez/TapSay/releases/latest"><strong>下载 v1.2.1</strong></a> ·
     <a href="README.md">English</a> | <strong>简体中文</strong>
   </p>
 </div>
@@ -33,9 +33,9 @@
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows (64 位) | `TapSay-1.2.0-win64-setup.exe` | 中英文自适应安装版（支持开始菜单/桌面快捷方式与卸载） |
-| Windows (64 位) | `TapSay-1.2.0-win64.exe` | 单文件绿色版，无需安装双击即用 |
-| Android 8.0+ | `TapSayMic-1.2.0.apk` | 签名 Release 版，无线麦克风与手机输入法直发 |
+| Windows (64 位) | `TapSay-1.2.1-win64-setup.exe` | 中英文自适应安装版（支持开始菜单/桌面快捷方式与卸载） |
+| Windows (64 位) | `TapSay-1.2.1-win64.exe` | 单文件绿色版，无需安装双击即用 |
+| Android 8.0+ | `TapSayMic-1.2.1.apk` | 签名 Release 版，无线麦克风与手机输入法直发 |
 
 ## 快速上手
 

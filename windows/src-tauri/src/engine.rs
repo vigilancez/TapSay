@@ -256,6 +256,10 @@ impl Engine {
     fn on_captured(&mut self, vk: u32) {
         if vk == 0 {
             log::info("hotkey capture cancelled");
+            let _ = self.shared.app.emit(
+                "tapsay://hotkey",
+                serde_json::json!({ "vk": 0, "cancelled": true }),
+            );
             return;
         }
         let ai_active = {
@@ -269,8 +273,7 @@ impl Engine {
         hotkey::set_hotkey(vk);
         hotkey::set_ai_hotkey(ai_active);
         log::info(&format!("hotkey changed to vk={vk:#x}"));
-        let _ = self.shared.app.emit_to(
-            "settings",
+        let _ = self.shared.app.emit(
             "tapsay://hotkey",
             serde_json::json!({ "vk": vk, "name": hotkey::key_name(vk) }),
         );
@@ -279,6 +282,10 @@ impl Engine {
     fn on_captured_ai(&mut self, vk: u32) {
         if vk == 0 {
             log::info("ai hotkey capture cancelled");
+            let _ = self.shared.app.emit(
+                "tapsay://ai-hotkey",
+                serde_json::json!({ "vk": 0, "cancelled": true }),
+            );
             return;
         }
         let (conflict, active_vk) = {
@@ -297,8 +304,7 @@ impl Engine {
             hotkey::set_ai_hotkey(active_vk);
             log::info(&format!("ai hotkey changed to vk={vk:#x}"));
         }
-        let _ = self.shared.app.emit_to(
-            "settings",
+        let _ = self.shared.app.emit(
             "tapsay://ai-hotkey",
             serde_json::json!({
                 "vk": vk,
