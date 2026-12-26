@@ -1049,11 +1049,132 @@
     }
     .footer-links a:hover { color: var(--text); }
 
+    /* Remote & VM Compatibility Section */
+    .remote-grid {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 20px;
+      align-items: stretch;
+    }
+    .remote-pillars {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .remote-pillar {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      backdrop-filter: blur(12px);
+      padding: 20px 22px;
+      display: flex;
+      gap: 15px;
+      align-items: flex-start;
+      transition: border-color 0.2s ease;
+    }
+    .remote-pillar:hover {
+      border-color: var(--border-strong);
+    }
+    .remote-pillar-icon {
+      width: 38px;
+      height: 38px;
+      flex: none;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      margin-top: 2px;
+    }
+    .remote-pillar-body {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .remote-pillar-head {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .remote-pillar-head h3 {
+      font-size: 16.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .remote-pillar-body p {
+      font-size: 14px;
+      color: var(--text-muted);
+      line-height: 1.65;
+    }
+    .remote-wall {
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      backdrop-filter: blur(12px);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .remote-wall-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .remote-wall-head h3 {
+      font-size: 17px;
+      font-weight: 700;
+    }
+    .remote-groups {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .remote-group-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-soft);
+      letter-spacing: 0.03em;
+      margin-bottom: 8px;
+    }
+    .remote-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .remote-tag {
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+    .remote-tip-bar {
+      padding: 13px 15px;
+      border-radius: 12px;
+      border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+      background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg));
+      font-size: 13px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+    .remote-tip-bar strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
     /* Responsive */
     @media (max-width: 900px) {
       .nav-links { display: none; }
       .span-7, .span-5, .span-6, .span-4 { grid-column: span 12; }
-      .companion-grid, .steps-grid, .dl-grid { grid-template-columns: 1fr; }
+      .remote-grid, .companion-grid, .steps-grid, .dl-grid { grid-template-columns: 1fr; }
       .hero-showcase-row { flex-direction: column; gap: 28px; }
       .hero-side-left, .hero-side-right { flex: none; width: 100%; }
       .hero-side-right { max-width: 280px; }
@@ -1077,6 +1198,7 @@
 
       <nav class="nav-links">
         <a href="#features" data-i18n="nav.features">核心特性</a>
+        <a href="#remote-compat" data-i18n="nav.remote">远控兼容</a>
         <a href="#companion" data-i18n="nav.companion">手机无线麦</a>
         <a href="#workflow" data-i18n="nav.workflow">工作原理</a>
         <a href="#download" data-i18n="nav.download">下载</a>
@@ -1234,6 +1356,117 @@
             </div>
             <h3 data-i18n="feat.privacyTitle">本地优先与一键数据备份</h3>
             <p data-i18n="feat.privacyDesc">音频永不落盘，配置全存本地。换机可一键导出/导入应用设置、识别与 AI 整理密钥、自定义风格、热词与历史，自动排除本机网络与蓝牙配对项。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Remote Desktop & VM Compatibility Section -->
+    <section id="remote-compat">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-eyebrow" data-i18n="remote.eyebrow">Remote &amp; VM Compatibility</span>
+          <h2 data-i18n="remote.title">远程桌面与远控兼容，穿透 20+ 款远控与虚拟机</h2>
+          <p data-i18n="remote.sub">在 RDP、ToDesk、向日葵、VMware 等远程窗口内同样按住右 Alt 说话直出文字，告别热键失灵与中文方格子。</p>
+        </div>
+
+        <div class="remote-grid">
+          <div class="remote-pillars">
+            <div class="remote-pillar">
+              <div class="remote-pillar-icon">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              </div>
+              <div class="remote-pillar-body">
+                <div class="remote-pillar-head">
+                  <h3 data-i18n="remote.p1Title">SetWinEventHook 零轮询事件驱动</h3>
+                  <span class="pill-mini" data-i18n="remote.p1Badge">0 后台唤醒</span>
+                </div>
+                <p data-i18n="remote.p1Desc">不切窗时线程深度休眠、0 CPU 占用；仅在系统通知切入远程窗口时无缝重挂置顶全局键盘钩子（先装新钩子再卸旧钩子，零空窗），彻底解决 RDP 抢占热键的问题。</p>
+              </div>
+            </div>
+
+            <div class="remote-pillar">
+              <div class="remote-pillar-icon">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+              </div>
+              <div class="remote-pillar-body">
+                <div class="remote-pillar-head">
+                  <h3 data-i18n="remote.p2Title">精准白名单 · 日常软件与游戏零干扰</h3>
+                  <span class="pill-mini" data-i18n="remote.p2Badge">默认关闭 · 按需开启</span>
+                </div>
+                <p data-i18n="remote.p2Desc">通过窗口类名与进程名精准识别，只在切入内置远程或虚拟机软件时才重挂；平时在浏览器、聊天软件、IDE 与反作弊游戏之间切换完全静默，大幅降低安全软件误报风险。</p>
+              </div>
+            </div>
+
+            <div class="remote-pillar">
+              <div class="remote-pillar-icon">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/></svg>
+              </div>
+              <div class="remote-pillar-body">
+                <div class="remote-pillar-head">
+                  <h3 data-i18n="remote.p3Title">搭配按需提权与隐身剪贴板，远程流畅出字</h3>
+                  <span class="pill-mini" data-i18n="remote.p3Badge">无方格子</span>
+                </div>
+                <p data-i18n="remote.p3Desc">「常规设置」内提供一键「以管理员身份重启」穿透高权限远控窗口，内置可折叠的完整使用说明与注意事项；搭配隐身剪贴板粘贴模式，在远程记事本与编辑器中也能零方格子直接上屏。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="remote-wall">
+            <div>
+              <div class="remote-wall-head">
+                <h3 data-i18n="remote.wallTitle">内置覆盖 20+ 款主流远程与虚拟机</h3>
+                <span class="pill-mini" data-i18n="remote.wallBadge">开箱即识别</span>
+              </div>
+
+              <div class="remote-groups" style="margin-top: 16px;">
+                <div>
+                  <div class="remote-group-label" data-i18n="remote.g1">RDP 与多协议远程管理</div>
+                  <div class="remote-tags">
+                    <span class="remote-tag">mstsc (RDP)</span>
+                    <span class="remote-tag">Windows App</span>
+                    <span class="remote-tag">Hyper-V</span>
+                    <span class="remote-tag">mRemoteNG</span>
+                    <span class="remote-tag">MobaXterm</span>
+                    <span class="remote-tag">Royal TS</span>
+                    <span class="remote-tag">RDM</span>
+                    <span class="remote-tag">1Remote</span>
+                    <span class="remote-tag">FinalShell</span>
+                    <span class="remote-tag">Citrix</span>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="remote-group-label" data-i18n="remote.g2">远控与低延迟桌面串流</div>
+                  <div class="remote-tags">
+                    <span class="remote-tag">ToDesk</span>
+                    <span class="remote-tag">向日葵</span>
+                    <span class="remote-tag">RustDesk</span>
+                    <span class="remote-tag">AnyDesk</span>
+                    <span class="remote-tag">TeamViewer</span>
+                    <span class="remote-tag">Parsec</span>
+                    <span class="remote-tag">Moonlight</span>
+                    <span class="remote-tag">VNC</span>
+                    <span class="remote-tag">NoMachine</span>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="remote-group-label" data-i18n="remote.g3">本地虚拟机</div>
+                  <div class="remote-tags">
+                    <span class="remote-tag">VMware Workstation</span>
+                    <span class="remote-tag">VMware VMRC</span>
+                    <span class="remote-tag">VirtualBox</span>
+                    <span class="remote-tag">QEMU</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="remote-tip-bar">
+              <strong data-i18n="remote.tipLabel">推荐搭配：</strong>
+              <span data-i18n="remote.tipText">在「常规设置」开启远程兼容开关并点击「以管理员身份重启」，在「文本处理」保持「剪贴板粘贴」模式，切入远程窗口稍等半秒即可稳定按右 Alt 说话上屏。</span>
+            </div>
           </div>
         </div>
       </div>
@@ -1428,6 +1661,7 @@
       zh: {
         "page.title": "TapSay — 轻量语音输入工具",
         "nav.features": "核心特性",
+        "nav.remote": "远控兼容",
         "nav.companion": "手机无线麦",
         "nav.workflow": "工作原理",
         "nav.download": "下载",
@@ -1482,6 +1716,25 @@
         "feat.historyDesc": "点击托盘直达识别历史；AI 整理记录自动保留未整理原文，支持展开查看/上屏原文，并可随时切换任意内置或自定义风格重新整理。",
         "feat.privacyTitle": "本地优先与一键数据备份",
         "feat.privacyDesc": "音频永不落盘，配置全存本地。换机可一键导出/导入应用设置、识别与 AI 整理密钥、自定义风格、热词与历史，自动排除本机网络与蓝牙配对项。",
+        "remote.eyebrow": "Remote & VM Compatibility",
+        "remote.title": "远程桌面与远控兼容，穿透 20+ 款远控与虚拟机",
+        "remote.sub": "在 RDP、ToDesk、向日葵、VMware 等远程窗口内同样按住右 Alt 说话直出文字，告别热键失灵与中文方格子。",
+        "remote.p1Title": "SetWinEventHook 零轮询事件驱动",
+        "remote.p1Badge": "0 后台唤醒",
+        "remote.p1Desc": "不切窗时线程深度休眠、0 CPU 占用；仅在系统通知切入远程窗口时无缝重挂置顶全局键盘钩子（先装新钩子再卸旧钩子，零空窗），彻底解决 RDP 抢占热键的问题。",
+        "remote.p2Title": "精准白名单 · 日常软件与游戏零干扰",
+        "remote.p2Badge": "默认关闭 · 按需开启",
+        "remote.p2Desc": "通过窗口类名与进程名精准识别，只在切入内置远程或虚拟机软件时才重挂；平时在浏览器、聊天软件、IDE 与反作弊游戏之间切换完全静默，大幅降低安全软件误报风险。",
+        "remote.p3Title": "搭配按需提权与隐身剪贴板，远程流畅出字",
+        "remote.p3Badge": "无方格子",
+        "remote.p3Desc": "「常规设置」内提供一键「以管理员身份重启」穿透高权限远控窗口，内置可折叠的完整使用说明与注意事项；搭配隐身剪贴板粘贴模式，在远程记事本与编辑器中也能零方格子直接上屏。",
+        "remote.wallTitle": "内置覆盖 20+ 款主流远程与虚拟机",
+        "remote.wallBadge": "开箱即识别",
+        "remote.g1": "RDP 与多协议远程管理",
+        "remote.g2": "远控与低延迟桌面串流",
+        "remote.g3": "本地虚拟机",
+        "remote.tipLabel": "推荐搭配：",
+        "remote.tipText": "在「常规设置」开启远程兼容开关并点击「以管理员身份重启」，在「文本处理」保持「剪贴板粘贴」模式，切入远程窗口稍等半秒即可稳定按右 Alt 说话上屏。",
         "comp.eyebrow": "Android Companion",
         "comp.title": "把安卓手机变成随身无线麦克风",
         "comp.sub": "一台电脑同时保存局域网、Tailscale 与蓝牙连接，主屏只留一个按钮，长按即可切换通道；左滑还能直接用手机输入法发文字上屏。",
@@ -1546,6 +1799,7 @@
       en: {
         "page.title": "TapSay — Lightweight Voice Input",
         "nav.features": "Features",
+        "nav.remote": "Remote Compat",
         "nav.companion": "Phone Mic",
         "nav.workflow": "How It Works",
         "nav.download": "Download",
@@ -1600,6 +1854,25 @@
         "feat.historyDesc": "Opens straight to history from the tray. AI-polished entries preserve the original unpolished transcript so you can inspect, retype raw text, or re-polish in any style anytime.",
         "feat.privacyTitle": "Local-First & Full Backup",
         "feat.privacyDesc": "Audio is never saved to disk. Export or import settings, ASR & AI Polish keys, custom styles, hotwords, and history in one click—excluding machine-bound LAN/Bluetooth settings.",
+        "remote.eyebrow": "Remote & VM Compatibility",
+        "remote.title": "Works Inside 20+ Remote Desktop & VM Clients",
+        "remote.sub": "Hold Right Alt and dictate straight into RDP, ToDesk, Sunlogin, VMware, and more—no swallowed hotkeys, no tofu boxes.",
+        "remote.p1Title": "Zero-Polling SetWinEventHook Engine",
+        "remote.p1Badge": "0 Idle Wakeups",
+        "remote.p1Desc": "Sleeps at 0% CPU when idle. When Windows notifies a foreground switch into a remote window, TapSay seamlessly re-tops its WH_KEYBOARD_LL hook (new hook installed before unhooking old, zero gap) so remote clients can't swallow your trigger key.",
+        "remote.p2Title": "Targeted Allowlist · Everyday Apps & Games Untouched",
+        "remote.p2Badge": "Off by Default",
+        "remote.p2Desc": "Matches 20+ known remote and VM window classes/processes only. Switching between browsers, chat apps, IDEs, or anti-cheat games never re-installs the hook, minimizing AV/EDR noise.",
+        "remote.p3Title": "On-Demand Elevation & Stealth Clipboard Paste",
+        "remote.p3Badge": "Clean CJK Input",
+        "remote.p3Desc": "General Settings includes one-click Restart as Administrator for elevated remote clients plus an expandable guide & precautions panel. Paired with Stealth Clipboard Paste, CJK text lands cleanly in remote Notepad and IDEs.",
+        "remote.wallTitle": "20+ Built-in Remote & VM Clients",
+        "remote.wallBadge": "Auto-Detected",
+        "remote.g1": "RDP & Multi-Protocol Managers",
+        "remote.g2": "Remote Control & Streaming",
+        "remote.g3": "Local Virtual Machines",
+        "remote.tipLabel": "Best Setup:",
+        "remote.tipText": "Enable Remote Compat and click Restart as Administrator in General Settings, keep Clipboard Paste in Post-Process, and pause ~0.5s after focusing a remote window before holding Right Alt.",
         "comp.eyebrow": "Android Companion",
         "comp.title": "Turn your Android phone into a wireless mic",
         "comp.sub": "Unify LAN, Tailscale, and Bluetooth channels under a single PC button—long-press to switch channels, or swipe left to send text directly from your phone keyboard.",
