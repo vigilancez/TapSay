@@ -305,6 +305,11 @@ pub struct Config {
     pub richedit_direct_insert: bool,
     pub hotwords: Vec<String>,
     pub autostart: bool,
+    /// When true, automatically self-elevates via UAC (`runas`) on startup if not admin.
+    pub run_as_admin: bool,
+    /// Re-install WH_KEYBOARD_LL on foreground window switch so RDP / remote control / VM
+    /// clients don't swallow the global trigger key.
+    pub rdp_hotkey_compat: bool,
     /// Input device name; empty = system default
     pub mic_device: String,
     pub history_limit: usize,
@@ -339,6 +344,8 @@ impl Default for Config {
             richedit_direct_insert: true,
             hotwords: Vec::new(),
             autostart: false,
+            run_as_admin: false,
+            rdp_hotkey_compat: false,
             mic_device: String::new(),
             history_limit: 200,
             history_retention_days: 7,

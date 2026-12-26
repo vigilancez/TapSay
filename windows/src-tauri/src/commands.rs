@@ -115,6 +115,7 @@ pub fn save_config(state: SharedState<'_>, config: Config) -> Result<serde_json:
     cfg.save().map_err(|e| format!("保存配置失败：{e:#}"))?;
     hotkey::set_hotkey(cfg.hotkey_vk);
     hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(cfg.hotkey_vk));
+    hotkey::set_rdp_compat(cfg.rdp_hotkey_compat);
 
     let (lan_changed, bt_changed) = {
         let old = shared.cfg.lock().unwrap();
@@ -468,6 +469,7 @@ pub fn apply_backup(
     {
         let cfg = shared.cfg.lock().unwrap();
         hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(cfg.hotkey_vk));
+        hotkey::set_rdp_compat(cfg.rdp_hotkey_compat);
     }
     if theme_changed {
         crate::theme::apply(&app);
@@ -483,6 +485,23 @@ pub fn apply_backup(
         "parts": imported_parts,
         "merged_history": merged_history_count,
     }))
+}
+
+#[tauri::command]
+pub fn restart_as_admin(app: tauri::AppHandle, state: SharedState<'_>) -> Result<(), String> {
+    if winx::is_admin() {
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(|e| format!("获取程序路径失败：{e}"))?;
+    let exe_str = exe.to_string_lossy().to_string();
+    winx::shell_runas(&exe_str, "--elevated-relaunch")?;
+    state
+        .inner()
+        .quitting
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    log::info("relaunching as administrator");
+    app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]

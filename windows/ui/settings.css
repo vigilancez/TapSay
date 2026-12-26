@@ -28,7 +28,9 @@
   --nav-hover: rgba(255, 255, 255, 0.06);
   --nav-active-from: rgba(255, 255, 255, 0.10);
   --nav-active-to: rgba(255, 255, 255, 0.10);
-  --nav-active-line: rgba(255, 255, 255, 0.06);
+  --nav-active-line: rgba(255, 255, 255, 0.08);
+  --nav-indicator: #eaeaea;
+  --card-line: rgba(255, 255, 255, 0.065);
   --chip-bg: rgba(255, 255, 255, 0.08);
   --chip-line: rgba(255, 255, 255, 0.18);
   --chip-text: #ececec;
@@ -68,6 +70,8 @@
   --nav-active-from: rgba(11, 87, 208, 0.12);
   --nav-active-to: rgba(15, 118, 110, 0.06);
   --nav-active-line: rgba(11, 87, 208, 0.25);
+  --nav-indicator: #0b57d0;
+  --card-line: #d6dcea;
   --chip-bg: rgba(11, 87, 208, 0.08);
   --chip-line: rgba(11, 87, 208, 0.3);
   --chip-text: #10336e;
@@ -96,14 +100,14 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
-  font-size: 13.5px;
+  font-size: 14px;
   overflow: hidden;
 }
 
 .app {
   display: grid;
-  grid-template-columns: 216px 1fr;
-  grid-template-rows: 42px 1fr;
+  grid-template-columns: 232px 1fr;
+  grid-template-rows: 44px 1fr;
   height: 100vh;
 }
 
@@ -142,7 +146,7 @@ body {
 }
 
 .titlebar-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: 0.3px;
   color: var(--text);
@@ -237,29 +241,44 @@ body {
   /* Same colour as the content area: the divider line is what separates them. */
   background: var(--bg);
   border-right: 1px solid var(--line);
-  padding: 14px 14px 16px;
+  padding: 16px 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 18px;
+  min-height: 0;
 }
 
 nav {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+nav::-webkit-scrollbar {
+  width: 4px;
+}
+nav::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 4px;
 }
 
 nav button {
   all: unset;
+  position: relative;
+  box-sizing: border-box;
   cursor: pointer;
-  padding: 9px 12px;
-  border-radius: 9px;
+  padding: 11px 14px;
+  border-radius: 10px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14.5px;
+  font-weight: 450;
+  letter-spacing: 0.2px;
   display: flex;
   align-items: center;
-  gap: 9px;
-  transition: background 120ms ease, color 120ms ease;
+  gap: 12px;
+  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
 nav button:hover {
@@ -270,27 +289,63 @@ nav button:hover {
 nav button.active {
   background: var(--nav-active-from);
   color: var(--text);
+  font-weight: 600;
   box-shadow: inset 0 0 0 1px var(--nav-active-line);
 }
 
+nav button.active::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 24%;
+  bottom: 24%;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--nav-indicator);
+}
+
 nav button .ico {
-  width: 16px;
-  text-align: center;
-  opacity: 0.85;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  opacity: 0.78;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+nav button .ico svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+}
+
+nav button:hover .ico,
+nav button.active .ico {
+  opacity: 1;
 }
 
 .rail-foot {
   margin-top: auto;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
-  padding: 0 8px;
+  padding: 6px 6px 0;
   line-height: 1.7;
 }
 
 .state {
+  all: unset;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
 }
 
 .state i {
@@ -300,11 +355,48 @@ nav button .ico {
   background: var(--ok);
   box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.15);
   display: inline-block;
+  flex: none;
+}
+
+.state.warn {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--warn);
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  cursor: pointer;
+  justify-content: flex-start;
+  transition: background 140ms ease, border-color 140ms ease, transform 80ms ease;
+}
+
+.state.warn:hover {
+  background: rgba(251, 191, 36, 0.2);
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+.state.warn:active {
+  transform: translateY(1px);
 }
 
 .state.warn i {
+  width: 8px;
+  height: 8px;
   background: var(--warn);
-  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.15);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.22);
+}
+
+:root[data-theme="light"] .state.warn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(217, 119, 6, 0.38);
+}
+
+:root[data-theme="light"] .state.warn:hover {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(217, 119, 6, 0.65);
 }
 
 /* ---------------------------------------------------------------- main */
@@ -317,7 +409,7 @@ main {
 }
 
 header {
-  padding: 22px 30px 12px;
+  padding: 24px 32px 14px;
   display: flex;
   align-items: baseline;
   gap: 12px;
@@ -326,7 +418,7 @@ header {
 
 header h1 {
   margin: 0;
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 600;
   letter-spacing: 0.3px;
 }
@@ -334,7 +426,7 @@ header h1 {
 header p {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* Specificity beats `button.ghost { all: unset }`, which would drop the auto margin. */
@@ -563,7 +655,7 @@ button.linkbtn:hover {
 .scroll {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 4px 30px 24px;
+  padding: 4px 32px 26px;
 }
 
 .scroll::-webkit-scrollbar {
@@ -578,7 +670,7 @@ button.linkbtn:hover {
 .pane {
   display: none;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   animation: fade 140ms ease-out;
 }
 
@@ -596,24 +688,23 @@ button.linkbtn:hover {
 /* ---------------------------------------------------------------- cards */
 .card {
   background: var(--panel);
-  /* No outline: cards are separated by lightness, like SayIt. */
-  border: 1px solid transparent;
-  border-radius: 13px;
-  padding: 16px 18px;
+  border: 1px solid var(--card-line);
+  border-radius: 14px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .card h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--text);
 }
 
 label {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--label);
 }
 
@@ -942,9 +1033,9 @@ code.block {
 
 .hitem {
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  padding: 11px 14px;
+  border: 1px solid var(--card-line);
+  border-radius: 12px;
+  padding: 13px 16px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1076,8 +1167,8 @@ button.ghost.sm {
 }
 
 .hitem .text {
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 13.5px;
+  line-height: 1.65;
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -1094,7 +1185,7 @@ button.ghost.sm {
 /* ---------------------------------------------------------------- footer */
 footer {
   flex: none;
-  padding: 12px 30px;
+  padding: 14px 32px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1144,6 +1235,79 @@ footer {
   color: var(--muted);
   font-size: 12.5px;
   line-height: 1.95;
+}
+
+.compat-details {
+  margin-top: 6px;
+}
+
+.compat-details > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--ghost-bg);
+  color: var(--label);
+  font-size: 12.5px;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.compat-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.compat-details > summary::before {
+  content: "▸";
+  font-size: 11px;
+  opacity: 0.85;
+  transition: transform 140ms ease;
+}
+
+.compat-details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.compat-details > summary:hover {
+  background: var(--nav-hover);
+  color: var(--text);
+}
+
+.compat-details[open] > summary {
+  margin-bottom: 10px;
+  color: var(--text);
+}
+
+.compat-notes {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--nav-hover);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.compat-group h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.compat-group .tips {
+  line-height: 1.75;
+}
+
+.compat-group .tips li + li {
+  margin-top: 4px;
+}
+
+.compat-group .tips b {
+  color: var(--label);
+  font-weight: 600;
 }
 
 .row-actions {

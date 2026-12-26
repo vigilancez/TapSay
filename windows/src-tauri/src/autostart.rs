@@ -7,8 +7,9 @@ use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 
 const TASK_NAME: &str = "TapSay";
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
-/// Don't flash a console window for schtasks.
+/// Don't flash a console window for schtasks / reg.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn schtasks(args: &[&str]) -> std::io::Result<std::process::Output> {
@@ -19,10 +20,28 @@ fn schtasks(args: &[&str]) -> std::io::Result<std::process::Output> {
         .output()
 }
 
-pub fn is_enabled() -> bool {
+fn reg_cmd(args: &[&str]) -> std::io::Result<std::process::Output> {
+    Command::new("reg")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .output()
+}
+
+fn is_task_enabled() -> bool {
     schtasks(&["/Query", "/TN", TASK_NAME])
         .map(|o| o.status.success())
         .unwrap_or(false)
+}
+
+fn is_run_key_enabled() -> bool {
+    reg_cmd(&["query", RUN_KEY, "/v", TASK_NAME])
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+pub fn is_enabled() -> bool {
+    is_task_enabled() || is_run_key_enabled()
 }
 
 fn xml_escape(s: &str) -> String {
@@ -99,33 +118,47 @@ pub fn set(enabled: bool) -> anyhow::Result<()> {
     if enabled {
         let exe = std::env::current_exe()?;
         let exe = exe.to_string_lossy().to_string();
-        let xml = task_xml(&exe, &current_user());
-        let path = crate::config::data_dir().join("autostart-task.xml");
-        // schtasks expects the task file in UTF-16 with a BOM.
-        let mut bytes = vec![0xFF, 0xFE];
-        for unit in xml.encode_utf16() {
-            bytes.extend_from_slice(&unit.to_le_bytes());
+        if crate::winx::is_admin() {
+            let _ = reg_cmd(&["delete", RUN_KEY, "/v", TASK_NAME, "/f"]);
+            let xml = task_xml(&exe, &current_user());
+            let path = crate::config::data_dir().join("autostart-task.xml");
+            // schtasks expects the task file in UTF-16 with a BOM.
+            let mut bytes = vec![0xFF, 0xFE];
+            for unit in xml.encode_utf16() {
+                bytes.extend_from_slice(&unit.to_le_bytes());
+            }
+            std::fs::write(&path, bytes)?;
+            let out = schtasks(&[
+                "/Create",
+                "/TN",
+                TASK_NAME,
+                "/XML",
+                &path.to_string_lossy(),
+                "/F",
+            ])?;
+            if !out.status.success() {
+                anyhow::bail!(error_text(&out));
+            }
+            crate::log::info("autostart task created (elevated)");
+        } else {
+            let quoted = format!("\"{exe}\"");
+            let out = reg_cmd(&[
+                "add", RUN_KEY, "/v", TASK_NAME, "/t", "REG_SZ", "/d", &quoted, "/f",
+            ])?;
+            if !out.status.success() {
+                anyhow::bail!(error_text(&out));
+            }
+            crate::log::info("autostart HKCU Run key created");
         }
-        std::fs::write(&path, bytes)?;
-        let out = schtasks(&[
-            "/Create",
-            "/TN",
-            TASK_NAME,
-            "/XML",
-            &path.to_string_lossy(),
-            "/F",
-        ])?;
-        if !out.status.success() {
-            anyhow::bail!(error_text(&out));
-        }
-        crate::log::info("autostart task created");
     } else {
-        let out = schtasks(&["/Delete", "/TN", TASK_NAME, "/F"])?;
-        // Deleting a task that does not exist is not an error worth reporting.
-        if !out.status.success() && is_enabled() {
-            anyhow::bail!(error_text(&out));
+        let _ = reg_cmd(&["delete", RUN_KEY, "/v", TASK_NAME, "/f"]);
+        if is_task_enabled() {
+            let out = schtasks(&["/Delete", "/TN", TASK_NAME, "/F"])?;
+            if !out.status.success() && is_task_enabled() {
+                anyhow::bail!(error_text(&out));
+            }
         }
-        crate::log::info("autostart task removed");
+        crate::log::info("autostart removed");
     }
     Ok(())
 }

@@ -47,6 +47,8 @@ pub struct PortableSettings {
     pub richedit_direct_insert: bool,
     pub punctuation_to_space: bool,
     pub remove_trailing_period: bool,
+    #[serde(default)]
+    pub rdp_hotkey_compat: bool,
     pub mic_device: String,
     pub history_limit: usize,
     pub history_retention_days: u32,
@@ -63,6 +65,7 @@ impl From<&Config> for PortableSettings {
             richedit_direct_insert: cfg.richedit_direct_insert,
             punctuation_to_space: cfg.punctuation_to_space,
             remove_trailing_period: cfg.remove_trailing_period,
+            rdp_hotkey_compat: cfg.rdp_hotkey_compat,
             mic_device: cfg.mic_device.clone(),
             history_limit: cfg.history_limit,
             history_retention_days: cfg.history_retention_days,
@@ -84,6 +87,7 @@ impl PortableSettings {
         cfg.richedit_direct_insert = self.richedit_direct_insert;
         cfg.punctuation_to_space = self.punctuation_to_space;
         cfg.remove_trailing_period = self.remove_trailing_period;
+        cfg.rdp_hotkey_compat = self.rdp_hotkey_compat;
         cfg.mic_device = self.mic_device.clone();
         cfg.history_limit = self.history_limit.clamp(20, 5000);
         cfg.history_retention_days = if matches!(self.history_retention_days, 0 | 7 | 30) {

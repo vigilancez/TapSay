@@ -37,8 +37,25 @@ use config::Config;
 use state::Shared;
 
 fn main() {
+    let elevated_relaunch = std::env::args().any(|a| a == "--elevated-relaunch");
+    let auto_elevated = std::env::args().any(|a| a == "--auto-elevated");
+    if elevated_relaunch {
+        // Give the previous non-elevated instance a moment to release the single-instance lock.
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    }
     let cfg = Config::load();
     let admin = winx::is_admin();
+
+    if cfg.run_as_admin && !admin && !auto_elevated && !elevated_relaunch {
+        if let Ok(exe) = std::env::current_exe() {
+            let exe_str = exe.to_string_lossy().to_string();
+            if winx::shell_runas(&exe_str, "--auto-elevated").is_ok() {
+                return;
+            }
+            // User declined UAC: continue running as standard user instead of refusing to start.
+            log::warn("auto-elevation declined by user; continuing with standard privileges");
+        }
+    }
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -69,7 +86,12 @@ fn main() {
 
             overlay::init(theme::resolve(&cfg));
             engine::start(shared.clone(), rx);
-            hotkey::start(cfg.hotkey_vk, cfg.ai.active_hotkey_vk(cfg.hotkey_vk), tx);
+            hotkey::start(
+                cfg.hotkey_vk,
+                cfg.ai.active_hotkey_vk(cfg.hotkey_vk),
+                cfg.rdp_hotkey_compat,
+                tx,
+            );
             lan::restart(&shared);
             bt::restart(&shared);
             if let Err(e) = build_tray(&handle) {
@@ -82,7 +104,7 @@ fn main() {
                 hotkey::key_name(cfg.hotkey_vk)
             ));
 
-            if !cfg.asr.is_configured() {
+            if !cfg.asr.is_configured() || elevated_relaunch {
                 settings_window::open(&handle);
             }
             Ok(())
@@ -112,6 +134,7 @@ fn main() {
             commands::export_backup,
             commands::pick_backup_for_import,
             commands::apply_backup,
+            commands::restart_as_admin,
             commands::quit_app,
         ])
         .build(tauri::generate_context!())

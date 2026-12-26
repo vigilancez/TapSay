@@ -36,19 +36,65 @@
 
       <aside class="rail">
         <nav>
-          <button data-tab="history" class="active"><span class="ico">◷</span>识别历史</button>
-          <button data-tab="asr"><span class="ico">◎</span>识别服务</button>
-          <button data-tab="recording"><span class="ico">⌨</span>触发与录音</button>
-          <button data-tab="text"><span class="ico">¶</span>文本处理</button>
-          <button data-tab="ai"><span class="ico">✦</span>AI 整理</button>
-          <button data-tab="phone"><span class="ico">▤</span>手机麦克风</button>
-          <button data-tab="backup"><span class="ico">⇅</span>数据备份</button>
-          <button data-tab="about"><span class="ico">ⓘ</span>关于</button>
+          <button data-tab="history" class="active">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+            </span>
+            <span>识别历史</span>
+          </button>
+          <button data-tab="asr">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M17.5 19H8.5a6 6 0 1 1 5.75-7.7A4.2 4.2 0 1 1 17.5 19Z"/></svg>
+            </span>
+            <span>识别服务</span>
+          </button>
+          <button data-tab="recording">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="6" x2="8" y2="18"/><line x1="12" y1="3.5" x2="12" y2="20.5"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/></svg>
+            </span>
+            <span>触发与录音</span>
+          </button>
+          <button data-tab="text">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="16" y2="12"/><line x1="4" y1="18" x2="13" y2="18"/><path d="M17.5 15.5l2.5 2.5-2.5 2.5"/></svg>
+            </span>
+            <span>文本处理</span>
+          </button>
+          <button data-tab="ai">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.3L19.2 10l-5.3 1.9L12 17.2l-1.9-5.3L4.8 10l5.3-1.7L12 3z"/><path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg>
+            </span>
+            <span>AI 整理</span>
+          </button>
+          <button data-tab="phone">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><line x1="10.5" y1="18" x2="13.5" y2="18"/></svg>
+            </span>
+            <span>手机麦克风</span>
+          </button>
+          <button data-tab="backup">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M7 16V4m0 0L3.5 7.5M7 4l3.5 3.5"/><path d="M17 8v12m0 0l-3.5-3.5M17 20l3.5-3.5"/></svg>
+            </span>
+            <span>数据备份</span>
+          </button>
+          <button data-tab="general">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </span>
+            <span>常规设置</span>
+          </button>
+          <button data-tab="about">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="11.5"/><circle cx="12" cy="8" r="0.8" fill="currentColor" stroke="none"/></svg>
+            </span>
+            <span>关于</span>
+          </button>
         </nav>
 
         <div class="rail-foot">
-          <div class="state" id="adminState"><i></i><span>检查中…</span></div>
-          <div id="hotkeyState" style="margin-top: 6px">触发键 —</div>
+          <button type="button" class="state" id="adminState" disabled><i></i><span>检查中…</span></button>
+          <div id="hotkeyState" style="margin-top: 8px">触发键 —</div>
         </div>
       </aside>
 
@@ -467,21 +513,78 @@
             </div>
           </section>
 
-          <!-- ------------------------------------------------------------ about -->
-          <section class="pane" id="pane-about">
+          <!-- ---------------------------------------------------------- general -->
+          <section class="pane" id="pane-general">
             <div class="card">
-              <div class="kv"><span>版本</span><b id="verText">—</b></div>
-              <div class="kv"><span>运行权限</span><b id="adminText">—</b></div>
-              <div class="kv"><span>数据目录</span><code class="block" id="dataDir">—</code></div>
+              <h3>运行权限</h3>
+              <div class="kv">
+                <span>当前权限</span>
+                <div class="inline">
+                  <b id="adminText">—</b>
+                  <button type="button" class="ghost sm" id="btnRestartAdmin" hidden>以管理员身份重启</button>
+                </div>
+              </div>
+              <label class="check" style="margin-top: 10px">
+                <input type="checkbox" id="runAsAdminToggle" />
+                默认以管理员身份启动（下次打开自动提权）
+              </label>
+              <p class="help">开启后无论安装版还是单文件版，下次手动启动时都会自动请求管理员权限，方便往管理员窗口打字；若 UAC 点取消仍会以普通权限启动。</p>
+            </div>
+
+            <div class="card">
+              <h3>远程桌面与远控兼容</h3>
+              <label class="check">
+                <input type="checkbox" id="rdpCompatToggle" />
+                切入远程软件时自动置顶热键监听（按需开启）
+              </label>
+              <p class="help">解决在 Windows 远程桌面（RDP / mstsc）、Windows App、mRemoteNG、VMware、ToDesk、向日葵等远控或虚拟机窗口内按触发键无反应的问题。</p>
+              <details class="advanced compat-details">
+                <summary>使用说明与已知注意事项（权限 / 全屏 / 安全软件与游戏兼容）</summary>
+                <div class="compat-notes">
+                  <div class="compat-group">
+                    <h4>1. 工作原理与适用范围</h4>
+                    <ul class="tips">
+                      <li>Windows 远程桌面（RDP / <code>mstsc</code>）、Windows App（<code>msrdc</code>）、Hyper-V、mRemoteNG、MobaXterm、Royal TS、RDM、VMware、VirtualBox、ToDesk、向日葵、RustDesk、AnyDesk、TeamViewer、Parsec、Moonlight、VNC、Citrix 等远控或虚拟机软件在获得焦点时，会抢占全局键盘监听导致触发键失效。</li>
+                      <li>开启本模式后，TapSay 通过 Windows 系统事件监听窗口切换（不切窗时零后台轮询），<b>仅在切入上述远程 / 虚拟机窗口时</b>才自动重新置顶热键监听；平时切换浏览器、聊天软件、游戏等普通窗口不会重挂。</li>
+                    </ul>
+                  </div>
+                  <div class="compat-group">
+                    <h4>2. 推荐搭配设置</h4>
+                    <ul class="tips">
+                      <li><b>优先以管理员权限运行：</b>若目标远程软件以管理员权限运行，请先在上方「运行权限」中点击<b>以管理员身份重启</b>（建议同时勾选「默认以管理员身份启动」），否则系统权限隔离（UIPI）仍会拦截热键。</li>
+                      <li><b>保持隐身剪贴板粘贴模式：</b>在 RDP 远程桌面中输入中文时，建议在「文本处理」中保持使用<b>剪贴板粘贴</b>模式，可避免远程窗口出现方格子。</li>
+                      <li><b>切窗稍等半秒：</b>切入远程窗口后稍等约 0.5–1 秒再按触发键，待 TapSay 完成置顶重挂即可稳定触发。</li>
+                    </ul>
+                  </div>
+                  <div class="compat-group">
+                    <h4>3. 开启后可能遇到的问题与注意事项</h4>
+                    <ul class="tips">
+                      <li><b>安全软件 / 企业 EDR 提示：</b>虽已限制为仅切入远程窗口时才重挂，但极严格的企业 EDR 或行为防御软件仍可能对重新挂载全局键盘监听弹出提示，如遇拦截请添加信任。</li>
+                      <li><b>小众远控未命中：</b>内置已覆盖常见 20 余款远程桌面、远控与虚拟机软件；若使用未收录的小众远控客户端，将跳过重挂。</li>
+                      <li><b>触发键在远程电脑内不可用：</b>为避免激活远程窗口菜单栏，触发键（默认右 Alt / AI 整理右 Ctrl）会被本机 TapSay 拦截吞掉，远程电脑将无法收到该按键；如远程内需要用到该键，请更换触发键或关闭本开关。</li>
+                      <li><b>与其他本机改键工具的冲突：</b>若本机同时使用 AutoHotkey、PowerToys 键盘管理器、Quicker 等工具且绑定了同一个触发键，在切入远程窗口后 TapSay 置顶会优先截走该键（其他普通按键与普通软件不受影响）。</li>
+                      <li><b>窗口直接切全屏 / 多标签页切换 / 锁屏返回：</b>在同一远程窗口内直接从窗口模式切到全屏，或在多标签页远控软件（如 mRemoteNG、MobaXterm、VMware）内仅切换会话标签页，以及从锁屏（<code>Win+L</code>）/ UAC 界面返回原窗口时，由于顶层窗口未变化，系统可能不触发切窗事件，导致触发键偶尔失效；遇到时只需 <code>Alt+Tab</code> 切到其他窗口再切回远程窗口即可恢复。</li>
+                    </ul>
+                  </div>
+                </div>
+              </details>
             </div>
 
             <div class="card">
               <h3>开机自启</h3>
               <label class="check">
                 <input type="checkbox" id="autostartToggle" />
-                登录 Windows 后自动启动（计划任务，最高权限，不弹 UAC）
+                登录 Windows 后自动启动 TapSay
               </label>
-              <p class="help">需要以管理员身份运行 TapSay 才能创建该计划任务。</p>
+              <p class="help" id="autostartHint">普通权限下通过系统登录启动项生效（免 UAC）；以管理员身份开启时自动使用最高权限计划任务（开机免 UAC 管理员启动）。</p>
+            </div>
+          </section>
+
+          <!-- ------------------------------------------------------------ about -->
+          <section class="pane" id="pane-about">
+            <div class="card">
+              <div class="kv"><span>版本</span><b id="verText">—</b></div>
+              <div class="kv"><span>数据目录</span><code class="block" id="dataDir">—</code></div>
             </div>
 
             <div class="card">

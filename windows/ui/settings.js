@@ -5,9 +5,10 @@ const TITLE = {
   text: ["文本处理", "标点、空白与识别热词"],
   ai: ["AI 整理", "独立触发键 · DeepSeek / OpenAI 兼容模型润色"],
   phone: ["手机麦克风", "把安卓手机当成无线麦克风"],
+  general: ["常规设置", "运行权限与开机自启"],
   history: ["识别历史", "最近上屏的文字"],
   backup: ["数据备份", "导出与导入应用设置、API Key、热词和历史"],
-  about: ["关于", "版本、权限与开机自启"],
+  about: ["关于", "版本、数据目录与用法"],
 };
 
 /** Sample used by the "填示例" button: exercises replacement and number protection. */
@@ -305,13 +306,19 @@ function paint() {
   themeMode = cfg.theme === "light" ? "light" : "dark";
   renderThemeButton();
   applyTheme(rt.theme);
-  $("adminText").textContent = rt.admin ? "管理员" : "普通用户（无法往管理员窗口打字）";
+  $("adminText").textContent = rt.admin ? "管理员" : "普通权限（如需往管理员窗口打字可按需提权）";
+  const btnAdmin = $("btnRestartAdmin");
+  if (btnAdmin) btnAdmin.hidden = !!rt.admin;
   $("dataDir").textContent = rt.data_dir;
   $("autostartToggle").checked = !!rt.autostart;
+  $("runAsAdminToggle").checked = !!cfg.run_as_admin;
+  $("rdpCompatToggle").checked = !!cfg.rdp_hotkey_compat;
 
   const adminState = $("adminState");
   adminState.className = "state" + (rt.admin ? "" : " warn");
-  adminState.querySelector("span").textContent = rt.admin ? "管理员模式" : "普通权限运行";
+  adminState.disabled = !!rt.admin;
+  adminState.title = rt.admin ? "当前以管理员权限运行" : "点击前往「常规设置」提升为管理员权限";
+  adminState.querySelector("span").textContent = rt.admin ? "管理员模式" : "普通权限 · 去提权 ›";
 }
 
 function escapeHtml(text) {
@@ -609,6 +616,8 @@ $("historyRetention").addEventListener("change", () => {
   markDirty();
 });
 onToggle("autostartToggle", (v) => (state.config.autostart = v));
+onToggle("runAsAdminToggle", (v) => (state.config.run_as_admin = v));
+onToggle("rdpCompatToggle", (v) => (state.config.rdp_hotkey_compat = v));
 
 $("hotwordInput").addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
@@ -926,7 +935,16 @@ $("btnResetPair").addEventListener("click", async () => {
   toast("已重新生成，请用手机重新扫码", "ok");
 });
 
+$("adminState").addEventListener("click", () => {
+  if (state && state.runtime && !state.runtime.admin) {
+    selectTab("general");
+  }
+});
+
 $("btnOpenData").addEventListener("click", () => invoke("open_log_folder").catch((e) => toast(String(e), "err")));
+$("btnRestartAdmin").addEventListener("click", () =>
+  invoke("restart_as_admin").catch((e) => toast(String(e), "err"))
+);
 $("btnQuit").addEventListener("click", () => invoke("quit_app"));
 
 api.event.listen("tapsay://hotkey", (event) => {

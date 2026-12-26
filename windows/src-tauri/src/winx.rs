@@ -161,6 +161,39 @@ pub fn shell_open(url: &str) -> Result<(), String> {
     }
 }
 
+/// Launches an executable with UAC elevation (`runas` verb).
+pub fn shell_runas(exe: &str, args: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let op = wide("runas");
+    let target = wide(exe);
+    let params = wide(args);
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            op.as_ptr(),
+            target.as_ptr(),
+            if args.is_empty() {
+                std::ptr::null()
+            } else {
+                params.as_ptr()
+            },
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result as isize > 32 {
+        Ok(())
+    } else {
+        Err("已取消管理员提权或启动失败".into())
+    }
+}
+
 /// File name of the process owning the foreground window, e.g. `mstsc.exe`.
 ///
 /// Used only for diagnostics: if a trigger key press is not seen at all, the log tells us

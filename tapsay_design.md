@@ -68,7 +68,7 @@ flowchart LR
 | `asr_qwen.rs` | 千问 Qwen-Audio-ASR-Streaming：`run-task` / 二进制音频 / `finish-task`，按句返回 |
 | `asr_openai.rs` | 本地/其他：WAV + multipart → `/v1/audio/transcriptions` |
 | `audio.rs` | cpal 异步非阻塞采集、优先原生 16 kHz 协商 + 16-tap Hann 窗 Sinc 抗混叠重采样 |
-| `hotkey.rs` | `WH_KEYBOARD_LL` 全局钩子，吞掉触发键与 Esc（回调内零 I/O，日志移至引擎异步任务） |
+| `hotkey.rs` | `WH_KEYBOARD_LL` 全局钩子，吞掉触发键与 Esc（回调内零 I/O，日志移至引擎异步任务）；支持「远程桌面与远控兼容」（`SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` 零轮询事件驱动，仅在切入内置远程/虚拟机窗口时无缝重挂置顶，默认关闭） |
 | `typer.rs` | 双模式上屏：默认无痕剪贴板粘贴（防 Win+V 历史污染 + 可调恢复延迟），可选 `SendInput` + `KEYEVENTF_UNICODE` / `RichEditD2DPT` `EM_REPLACESEL` 直插 |
 | `overlay.rs` | 原生 Win32 + GDI+ 双缓冲自绘悬浮条（无常驻 WebView2，不抢焦点、鼠标穿透） |
 | `lan.rs` | 网络桥（局域网 / Tailscale）：配对、HMAC 握手、AES-256-GCM（单连接复用 cipher）、mDNS、广播地址选择、`KIND_TEXT` 直发 |
@@ -136,7 +136,8 @@ flowchart LR
 | `output_mode` / `clipboard_restore_delay_ms` | 上屏方式（`clipboard` 默认无痕粘贴 / `sendinput` 模拟键盘）与剪贴板恢复延迟（0–2000 ms，步长 50 ms，默认 200，0=不恢复） |
 | `richedit_direct_insert` | `RichEditD2DPT` 原生 `EM_REPLACESEL` 直插兼容开关（默认开，模拟键盘模式下生效） |
 | `hotwords` | 热词（目前只对豆包生效） |
-| `autostart` / `mic_device` / `history_limit` / `history_retention_days` | 开机自启、输入设备、历史上限（默认 200）、自动清理天数（`7` / `30` / `0` 不限，默认 7 天） |
+| `autostart` / `run_as_admin` / `rdp_hotkey_compat` | 开机自启、默认以管理员身份启动（自动 `runas` 提权）、远程桌面与远控兼容（默认关，按需开启后切窗自动无缝重挂置顶 `WH_KEYBOARD_LL`） |
+| `mic_device` / `history_limit` / `history_retention_days` | 输入设备、历史上限（默认 200）、自动清理天数（`7` / `30` / `0` 不限，默认 7 天） |
 | `lan_enabled` / `lan_port` / `lan_host` / `bt_enabled` | 局域网桥开关、端口（默认 47654，占用时顺延）、广播地址（空=自动）、蓝牙 RFCOMM 开关（默认关） |
 | `pair_id` / `pair_secret` | 配对身份与 32 字节密钥 |
 | `theme` | `dark` / `light`（默认 `dark`，旧配置 `system` 自动回落到 `dark`） |
@@ -192,22 +193,22 @@ flowchart LR
 ## 主题与视觉
 
 - 两套调色板挂在 `<html data-theme>`，所有颜色走 CSS 变量；设置窗口与悬浮条同步；设置页全部开关均采用右对齐左右滑块（Toggle Switch）样式。
-- **暗色**：SayIt 式纯灰阶（`#1b1b1b` 底 / `#262626` 卡片 / `#333333` 分隔线），**无渐变、无装饰色**，只保留状态语义色（连接点绿/黄、错误红）；卡片不描边，靠明度分层。
+- **暗色**：SayIt 式纯灰阶（`#1b1b1b` 底 / `#262626` 卡片 / `#333333` 分隔线），**无渐变、无装饰色**，只保留状态语义色（连接点绿/黄、错误红）；卡片配极淡 `1px` 描边（`rgba(255,255,255,0.065)`）提升层次。
 - **亮色**：白底 + 深字，同一套变量。
-- **设置窗口是无边框窗口**（`decorations: false`），标题栏由页面自绘：42px 高，左侧 26px 的白色 V+声波图形（`ui/icon-glyph.png`，亮色下反色），紧挨着是窗口标题「TapSay 设置」（12.5px），右侧最小化/最大化/关闭三个按钮（Tauri window API，权限在 `capabilities/default.json`）。空白区 `data-tauri-drag-region` 可拖动、双击最大化；`.rz` 八个不可见手柄调 `startResizeDragging` 实现无边框缩放。窗口的 `title` 仍为「TapSay 设置」、窗口图标为真实图标，所以任务栏显示名字和图标。
-- 侧栏与内容区同色，只靠 1px 分隔线区分；侧栏顶部不放品牌 logo 和名字（避免和标题栏重复），导航从顶部开始。
+- **设置窗口是无边框窗口**（`decorations: false`），标题栏由页面自绘：44px 高，左侧 26px 的白色 V+声波图形（`ui/icon-glyph.png`，亮色下反色），紧挨着是窗口标题「TapSay 设置」（13px），右侧最小化/最大化/关闭三个按钮（Tauri window API，权限在 `capabilities/default.json`）。空白区 `data-tauri-drag-region` 可拖动、双击最大化；`.rz` 八个不可见手柄调 `startResizeDragging` 实现无边框缩放。窗口的 `title` 仍为「TapSay 设置」、窗口图标为真实图标，所以任务栏显示名字和图标。
+- 侧栏（宽 `232px`）与内容区同色，只靠 1px 分隔线区分；9 个分类标签均匀排列，全部采用统一 **19×19 线性 SVG 图标**与 `14.5px` 文字，选中态配柔和圆角高亮与左侧 `3px` 竖条指示器；底部展示权限状态按钮（普通权限时为醒目琥珀按钮，点击直达「常规设置」）与当前触发键。
 - **应用图标**：黑白极简 **A2 律动非对称五柱声波**（纯平 `#141414` 深黑圆角方块 + 5 根自然高低起伏的纯白圆角声波条），Windows（`.ico` / 托盘 / 各尺寸 PNG）与安卓（`mipmap-*` 及自适应前景/纯黑背景）同源矢量生成；另有透明底纯白声波 `ui/icon-glyph.png` 供标题栏使用（亮色模式自动反色）。
 
 ## 发布与构建
 
-- **Windows**：`cargo build --release` → `target/release/tapsay.exe`（内嵌 `requireAdministrator` 清单）。发布包是绿色 zip：`TapSay.exe` + `使用说明.txt`。
+- **Windows**：`cargo build --release` → `target/release/tapsay.exe`（默认 `asInvoker` 普通权限，双击秒开零 UAC 警告，兼容无管理员权限的公司电脑；侧栏独立「常规设置」页集中提供「以管理员身份重启」按钮、「默认以管理员身份启动」开关 `run_as_admin`、「远程桌面与远控兼容」开关 `rdp_hotkey_compat`（默认关闭、附折叠说明与注意事项，开启后通过 `SetWinEventHook` 仅在切入主流 RDP/远控/虚拟机窗口时零空窗无缝重挂置顶 `WH_KEYBOARD_LL`）与双模式「开机自启」，普通权限运行时侧栏左下角醒目琥珀按钮可一键跳转；开启 `run_as_admin` 后每次手动启动自动通过 `ShellExecuteW("runas")` 提权，UAC 取消则优雅降级为普通权限继续启动；开机自启在普通权限下走 `HKCU\...\Run`、管理员权限下走最高权限计划任务）。同时提供 Inno Setup 安装版（`windows/installer/tapsay.iss`，内置全量 0 漏翻简体中文/英文语言包，按 Windows 显示语言自动切换，默认当前用户免 UAC 安装，也可选为所有用户安装）与单文件绿色版。
 - **安卓**：`gradle assembleRelease`（已开启 R8 代码混淆与资源裁剪 `isMinifyEnabled` / `isShrinkResources`，并在 `TapSayClient` 单线程复用 `Cipher` / `SecretKeySpec` 减少每帧堆分配），用 `android/keystore/tapsay-release.jks`（密码在 `android/keystore.properties`，两者都不进版本库）。
 - **产物**：`dist/` 放 zip、APK 和 `SHA256SUMS.txt`；按约定**只在明确要求时打包**。
 - **冒烟测试**：`windows/tools/e2e.ps1` 用临时 `%TEMP%\tapsay-e2e` profile + 本地桩服务 `stub_asr.ps1`（OpenAI 兼容），验证「按住说话 / 轻点锁定 / Esc 取消」三条链路，不需要云端凭证。
 
 ## 已知限制
 
-- **RDP 中的热键**：如果 mstsc 以管理员运行而 TapSay 不是（例如跑了 debug 版），Windows 的 UIPI 会让低级键盘钩子收不到发往高权限窗口的按键——表现为「按键全透传到远程、本机没反应」。日志里的 `trigger down (foreground: …)` / `trigger ignored: …` 可用来定位。
+- **RDP / 远控中的热键**：可在「常规设置」开启「远程桌面与远控兼容」以在切入 RDP / VMware / ToDesk / 向日葵等窗口时自动置顶键盘钩子；若目标远控以管理员权限运行而 TapSay 为普通权限，Windows UIPI 仍会拦截按键，需先在「常规设置」点击「以管理员身份重启」。另在同一窗口内直接切全屏或切换多标签页会话时，因顶层 HWND 未变可能不触发 `EVENT_SYSTEM_FOREGROUND`，`Alt+Tab` 切出再切回即可恢复。
 - **本地/其他模型没有实时字幕**（整段上传），这是协议决定的。
 - **千问工作区 ID**：默认可留空（自动走 `dashscope.aliyuncs.com` / `dashscope-intl.aliyuncs.com` 通用网关）；若使用子业务空间或特定模型要求专有域名，可在高级选项中补填工作区 ID。
 - 千问模型在加载旧配置时会自动从 `qwen3-asr-flash-realtime` 迁到 `qwen-audio-3.1-asr-flash-streaming`（两者协议不同）。
