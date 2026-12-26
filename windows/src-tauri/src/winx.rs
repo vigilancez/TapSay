@@ -11,6 +11,16 @@ pub fn is_admin() -> bool {
     unsafe { IsUserAnAdmin() != 0 }
 }
 
+/// Returns true when the current Windows user UI language is Chinese (Simplified/Traditional).
+pub fn is_system_chinese() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    let lang_id = unsafe { GetUserDefaultUILanguage() };
+    (lang_id & 0x03FF) == 0x04
+}
+
 /// Tauri hands out the webview's HWND; every window-level operation needs the top-level one.
 fn root(hwnd: HWND) -> HWND {
     if hwnd.is_null() {

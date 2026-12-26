@@ -76,7 +76,7 @@ flowchart LR
 | `backup.rs` | 数据导出/导入（JSON 备份、原生 Win32 文件对话框、排除单机绑定项） |
 | `theme.rs` | 主题解析（`dark` / `light`）+ 推送给设置窗口与原生悬浮条 + 标题栏配色 |
 | `settings_window.rs` | 设置窗口的按需创建/销毁（预设主题背景色 + 隐藏启动，首帧渲染后显示，消除白屏闪烁） |
-| `commands.rs` | 前端可调的 Tauri 命令（状态快照、保存配置、备份导出/导入、预览、打开链接…） |
+| `commands.rs` | 前端可调的 Tauri 命令（状态快照、保存配置、识别服务连通测试、麦克风实时电平测试、GitHub 检查更新、备份导出/导入、预览、打开链接…） |
 | `config.rs` / `history.rs` / `autostart.rs` / `log.rs` / `winx.rs` / `state.rs` | 配置、历史（含导入合并去重）、计划任务、日志、Win32 封装、共享状态 |
 
 **安卓（`android/app/src/main/java/com/tapsay/mic/`）**
@@ -140,7 +140,7 @@ flowchart LR
 | `mic_device` / `history_limit` / `history_retention_days` | 输入设备、历史上限（默认 200）、自动清理天数（`7` / `30` / `0` 不限，默认 7 天） |
 | `lan_enabled` / `lan_port` / `lan_host` / `bt_enabled` | 局域网桥开关、端口（默认 47654，占用时顺延）、广播地址（空=自动）、蓝牙 RFCOMM 开关（默认关） |
 | `pair_id` / `pair_secret` | 配对身份与 32 字节密钥 |
-| `theme` | `dark` / `light`（默认 `dark`，旧配置 `system` 自动回落到 `dark`） |
+| `theme` / `language` | 主题（`dark` / `light`，默认 `dark`）与界面语言（`system` 默认跟随系统 / `zh` / `en`，设置页、托盘菜单与悬浮条同步热切换） |
 
 ### 数据导出与导入（`backup.rs`）
 
@@ -181,7 +181,7 @@ flowchart LR
 - **多通道多设备**：`DeviceStore` 按一台电脑一个条目持久化（`lanHost` / `tailscaleHost` / `btAddress` / `alias` / `preferredChannel` / `showOnHome`），支持自定义设备别名（设置页保留显示默认名，主屏只显示自定义名）；主屏顶部展示勾选了「主屏显示」的圆角方形设备按钮，每枚按钮常显该设备最后一次的连接方式 14dp 矢量小图标（Wi-Fi / Tailscale 3×3 点阵 / 蓝牙），短按切换电脑，长按弹出通道菜单切换连接方式并记住偏好。
 - **左右滑动双页 & 手势**：主内容区采用 `HorizontalPager`：左页为纯净大圆录音按钮（按住说话、轻点锁定、录音中向上滑过约 72dp 松开取消走 `KIND_CANCEL`，未连接时居中放大显示「点击连接」，录音中锁定横向滑动防误触），右页为撑满键盘上方空间的超大文本输入框（35% 淡色提示词 + 清空/上屏按钮，支持手机自带输入法语音或打字直发）。
 - **界面**：应用桌面名称为 `TapSay`；主屏顶栏将设备按钮与设置齿轮合并到同一水平行；上方用带柔和底色与描边的圆角状态框展示「已连接 / 正在连接 / 连接失败 / 未配对」，不重复展示电脑名与冗余重连按钮；设置页采用分组标题（「设备管理 / 蓝牙设备 / 外观 / 关于」）+ 每台电脑独立卡片 + 细分割线，操作按钮均带圆角边框，扫码界面锁定竖屏。
-- **主题**：暗色 / 明亮二档（默认暗色），写入 `ui` SharedPreferences，状态栏/导航栏图标随明暗切换；背景、卡片、边线与文字色板与 Windows 端完全统一（暗色 `#1B1B1B` / `#262626` / `#333333`，明亮 `#EEF2F9` / `#FFFFFF` / `#D6DCEA`），保留蓝色大圆录音按钮与选中设备按钮。
+- **主题与语言**：暗色 / 明亮二档（默认暗色），背景/卡片/边线与 Windows 端完全统一（暗色 `#1B1B1B` / `#262626` / `#333333`，明亮 `#EEF2F9` / `#FFFFFF` / `#D6DCEA`），保留蓝色大圆录音按钮与选中设备按钮；支持「跟随系统 / 简体中文 / English」三档语言热切换（`Strings.kt` + `CompositionLocalProvider`，写入 `ui` SharedPreferences）。
 
 ## AI 整理（独立双触发键，`ai_polish.rs`）
 

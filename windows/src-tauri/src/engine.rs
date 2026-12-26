@@ -186,7 +186,8 @@ impl Engine {
             }
             Msg::Typed(epoch) => {
                 if epoch == self.epoch {
-                    overlay::emit_state(&self.shared.app, "done", "", "已上屏");
+                    let msg = if self.is_en() { "Inserted" } else { "已上屏" };
+                    overlay::emit_state(&self.shared.app, "done", "", msg);
                     self.schedule_hide(700);
                 }
             }
@@ -210,7 +211,12 @@ impl Engine {
                 if ai_polish {
                     let cfg = self.config();
                     if !cfg.ai.enabled || !cfg.ai.is_configured() {
-                        self.flash("error", "", "请先在设置中配置 AI 整理服务");
+                        let msg = if cfg.is_english() {
+                            "Configure AI Polish in Settings first"
+                        } else {
+                            "请先在设置中配置 AI 整理服务"
+                        };
+                        self.flash("error", "", msg);
                         self.open_settings();
                         return;
                     }
@@ -239,10 +245,12 @@ impl Engine {
                     rec.locked = true;
                     rec.down_at = None;
                     let text = rec.text.clone();
-                    let hint = if rec.ai_polish {
-                        "AI 整理 · 已锁定，再按一次结束"
-                    } else {
-                        "已锁定，再按一次结束"
+                    let en = self.shared.cfg.lock().unwrap().is_english();
+                    let hint = match (en, rec.ai_polish) {
+                        (true, true) => "AI Polish · Locked, press again to stop",
+                        (true, false) => "Locked, press again to stop",
+                        (false, true) => "AI 整理 · 已锁定，再按一次结束",
+                        (false, false) => "已锁定，再按一次结束",
                     };
                     overlay::emit_state(&self.shared.app, "listening", &text, hint);
                 }
@@ -323,7 +331,12 @@ impl Engine {
         }
         let cfg = self.config();
         if !cfg.asr.is_configured() {
-            self.flash("error", "", "还没有配置识别服务，已打开设置");
+            let msg = if cfg.is_english() {
+                "ASR service not configured yet — opening Settings"
+            } else {
+                "还没有配置识别服务，已打开设置"
+            };
+            self.flash("error", "", msg);
             self.open_settings();
             return;
         }
@@ -429,15 +442,20 @@ impl Engine {
             text: String::new(),
         });
         hotkey::CAPTURE_ESC.store(true, Ordering::SeqCst);
+        let en = self.is_en();
         overlay::emit_state(
             &self.shared.app,
             "listening",
             "",
-            match (owner, ai_polish) {
-                (Owner::Pc, true) => "AI 整理 · 松开结束，轻点锁定",
-                (Owner::Pc, false) => "松开结束，轻点锁定",
-                (Owner::Phone, true) => "手机 · AI 整理录音中…",
-                (Owner::Phone, false) => "手机录音中…",
+            match (en, owner, ai_polish) {
+                (true, Owner::Pc, true) => "AI Polish · Release to finish, tap to lock",
+                (true, Owner::Pc, false) => "Release to finish, tap to lock",
+                (true, Owner::Phone, true) => "Phone · AI Polish recording…",
+                (true, Owner::Phone, false) => "Phone recording…",
+                (false, Owner::Pc, true) => "AI 整理 · 松开结束，轻点锁定",
+                (false, Owner::Pc, false) => "松开结束，轻点锁定",
+                (false, Owner::Phone, true) => "手机 · AI 整理录音中…",
+                (false, Owner::Phone, false) => "手机录音中…",
             },
         );
         overlay::show(&self.shared.app);
@@ -478,7 +496,8 @@ impl Engine {
             owner: rec.owner,
             ai_polish: rec.ai_polish,
         });
-        overlay::emit_state(&self.shared.app, "thinking", &text, "识别中…");
+        let msg = if self.is_en() { "Transcribing…" } else { "识别中…" };
+        overlay::emit_state(&self.shared.app, "thinking", &text, msg);
 
         let tx = self.shared.engine_tx.clone();
         let sid = rec.sid;
@@ -502,7 +521,8 @@ impl Engine {
         }
         drop(rec.asr_tx);
         log::info(&format!("session {} cancelled", rec.sid));
-        self.flash("idle", "", "已取消");
+        let msg = if self.is_en() { "Cancelled" } else { "已取消" };
+        self.flash("idle", "", msg);
     }
 
     fn on_audio_error(&mut self, sid: u64, err: String) {
@@ -527,22 +547,28 @@ impl Engine {
                 if let Phase::Recording(rec) = &mut self.phase {
                     if rec.sid == sid {
                         rec.text = text.clone();
+                        let en = self.shared.cfg.lock().unwrap().is_english();
                         let hint = if rec.locked {
-                            if rec.ai_polish {
-                                "AI 整理 · 已锁定，再按一次结束"
-                            } else {
-                                "已锁定，再按一次结束"
+                            match (en, rec.ai_polish) {
+                                (true, true) => "AI Polish · Locked, press again to stop",
+                                (true, false) => "Locked, press again to stop",
+                                (false, true) => "AI 整理 · 已锁定，再按一次结束",
+                                (false, false) => "已锁定，再按一次结束",
                             }
                         } else if rec.owner == Owner::Phone {
-                            if rec.ai_polish {
-                                "手机 · AI 整理录音中…"
-                            } else {
-                                "手机录音中…"
+                            match (en, rec.ai_polish) {
+                                (true, true) => "Phone · AI Polish recording…",
+                                (true, false) => "Phone recording…",
+                                (false, true) => "手机 · AI 整理录音中…",
+                                (false, false) => "手机录音中…",
                             }
-                        } else if rec.ai_polish {
-                            "AI 整理 · 松开结束，轻点锁定"
                         } else {
-                            "松开结束，轻点锁定"
+                            match (en, rec.ai_polish) {
+                                (true, true) => "AI Polish · Release to finish, tap to lock",
+                                (true, false) => "Release to finish, tap to lock",
+                                (false, true) => "AI 整理 · 松开结束，轻点锁定",
+                                (false, false) => "松开结束，轻点锁定",
+                            }
                         };
                         overlay::emit_state(&self.shared.app, "listening", &text, hint);
                     }
@@ -583,7 +609,12 @@ impl Engine {
         let text = postprocess(&raw, TextRules::from(&cfg));
         if text.is_empty() {
             log::info(&format!("session {sid} produced no text"));
-            self.flash("error", "", "没听清，请再说一次");
+            let msg = if cfg.is_english() {
+                "Didn't catch that, please try again"
+            } else {
+                "没听清，请再说一次"
+            };
+            self.flash("error", "", msg);
             return;
         }
 
@@ -594,7 +625,8 @@ impl Engine {
             && (fin.owner == Owner::Phone || cfg.ai.enabled);
 
         if should_polish {
-            overlay::emit_state(&self.shared.app, "thinking", &text, "AI 整理中…");
+            let msg = if cfg.is_english() { "AI Polishing…" } else { "AI 整理中…" };
+            overlay::emit_state(&self.shared.app, "thinking", &text, msg);
             let shared = self.shared.clone();
             let recorded_ms = fin.recorded_ms;
             let owner = fin.owner;
@@ -667,7 +699,13 @@ impl Engine {
 
         self.epoch += 1;
         let epoch = self.epoch;
-        overlay::emit_state(&self.shared.app, "typing", &text, "手机文字上屏中…");
+        let en = cfg.is_english();
+        overlay::emit_state(
+            &self.shared.app,
+            "typing",
+            &text,
+            if en { "Inserting phone text…" } else { "手机文字上屏中…" },
+        );
         overlay::show(&self.shared.app);
 
         let app = self.shared.app.clone();
@@ -688,11 +726,21 @@ impl Engine {
                 if use_clipboard { "clipboard" } else { "sendinput" }
             ));
             if sent == 0 {
-                overlay::emit_state(&app, "error", "", "上屏失败：目标窗口可能以更高权限运行");
+                let msg = if en {
+                    "Insert failed: target window may be elevated"
+                } else {
+                    "上屏失败：目标窗口可能以更高权限运行"
+                };
+                overlay::emit_state(&app, "error", "", msg);
                 return;
             }
             if sent < units {
-                overlay::emit_state(&app, "error", "", "部分文字被目标窗口拒收");
+                let msg = if en {
+                    "Some text was rejected by the target window"
+                } else {
+                    "部分文字被目标窗口拒收"
+                };
+                overlay::emit_state(&app, "error", "", msg);
                 return;
             }
             let _ = tx.send(Msg::Typed(epoch));
@@ -705,13 +753,26 @@ impl Engine {
         self.shared.cfg.lock().unwrap().clone()
     }
 
+    fn is_en(&self) -> bool {
+        self.shared.cfg.lock().unwrap().is_english()
+    }
+
     fn hint_busy(&mut self) {
+        let en = self.is_en();
         let who = match &self.phase {
-            Phase::Recording(rec) => match rec.owner {
-                Owner::Pc => "电脑正在录音",
-                Owner::Phone => "手机正在录音",
+            Phase::Recording(rec) => match (en, rec.owner) {
+                (true, Owner::Pc) => "PC is recording",
+                (true, Owner::Phone) => "Phone is recording",
+                (false, Owner::Pc) => "电脑正在录音",
+                (false, Owner::Phone) => "手机正在录音",
             },
-            Phase::Finishing(_) => "上一段还在上屏",
+            Phase::Finishing(_) => {
+                if en {
+                    "Finishing previous input"
+                } else {
+                    "上一段还在上屏"
+                }
+            }
             Phase::Idle => return,
         };
         log::info(&format!("trigger ignored: {who}"));
@@ -767,7 +828,13 @@ fn record_and_type(
         );
     }
 
-    overlay::emit_state(&shared.app, "typing", &text, "上屏中…");
+    let en = cfg.is_english();
+    overlay::emit_state(
+        &shared.app,
+        "typing",
+        &text,
+        if en { "Inserting…" } else { "上屏中…" },
+    );
 
     let app = shared.app.clone();
     let tx = shared.engine_tx.clone();
@@ -787,11 +854,21 @@ fn record_and_type(
             if use_clipboard { "clipboard" } else { "sendinput" }
         ));
         if sent == 0 {
-            overlay::emit_state(&app, "error", "", "上屏失败：目标窗口可能以更高权限运行");
+            let msg = if en {
+                "Insert failed: target window may be elevated"
+            } else {
+                "上屏失败：目标窗口可能以更高权限运行"
+            };
+            overlay::emit_state(&app, "error", "", msg);
             return;
         }
         if sent < units {
-            overlay::emit_state(&app, "error", "", "部分文字被目标窗口拒收");
+            let msg = if en {
+                "Some text was rejected by the target window"
+            } else {
+                "部分文字被目标窗口拒收"
+            };
+            overlay::emit_state(&app, "error", "", msg);
             return;
         }
         let _ = tx.send(Msg::Typed(epoch));

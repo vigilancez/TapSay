@@ -1,13 +1,17 @@
 //! Tauri IPC surface used by the settings window.
 
-use std::sync::Arc;
-use tauri::Manager;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use tauri::{Emitter, Manager};
 
-use crate::audio;
+use crate::asr::{self, AsrEvent};
+use crate::asr_openai;
+use crate::asr_qwen;
+use crate::audio::{self, AudioMsg};
 use crate::autostart;
 use crate::backup::{self, ExportOptions};
 use crate::bt;
-use crate::config::{AiPolishConfig, Config};
+use crate::config::{AiPolishConfig, AsrConfig, Config};
 use crate::history;
 use crate::hotkey;
 use crate::lan;
@@ -50,6 +54,7 @@ fn snapshot(shared: &Arc<Shared>) -> serde_json::Value {
             "autostart": autostart::is_enabled(),
             "asr_configured": cfg.asr.is_configured(),
             "theme": crate::theme::resolve(&cfg),
+            "language": cfg.resolved_language(),
             "hotkey_name": hotkey::key_name(cfg.hotkey_vk),
             "ai_hotkey_name": hotkey::key_name(cfg.ai.hotkey_vk),
             "data_dir": crate::config::data_dir().to_string_lossy(),
@@ -328,6 +333,32 @@ pub fn open_url(url: String) -> Result<(), String> {
     winx::shell_open(url)
 }
 
+/// Switches between `system`, `zh`, and `en`, persists it, and refreshes the tray menu.
+#[tauri::command]
+pub fn set_language(
+    app: tauri::AppHandle,
+    state: SharedState<'_>,
+    language: String,
+) -> serde_json::Value {
+    let shared = state.inner().clone();
+    let normalized = match language.as_str() {
+        "zh" => "zh",
+        "en" => "en",
+        _ => "system",
+    };
+    let is_en = {
+        let mut cfg = shared.cfg.lock().unwrap();
+        cfg.language = normalized.to_string();
+        if let Err(e) = cfg.save() {
+            log::error(&format!("saving language failed: {e:#}"));
+        }
+        cfg.is_english()
+    };
+    log::info(&format!("language set to {normalized} (en={is_en})"));
+    crate::refresh_tray(&app, is_en);
+    snapshot(&shared)
+}
+
 /// Switches between `dark` and `light`, persists it, and repaints both windows.
 #[tauri::command]
 pub fn set_theme(
@@ -529,6 +560,7 @@ pub fn apply_backup(
         let cfg = shared.cfg.lock().unwrap();
         hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(cfg.hotkey_vk));
         hotkey::set_rdp_compat(cfg.rdp_hotkey_compat);
+        crate::refresh_tray(&app, cfg.is_english());
     }
     if theme_changed {
         crate::theme::apply(&app);
@@ -563,8 +595,194 @@ pub fn restart_as_admin(app: tauri::AppHandle, state: SharedState<'_>) -> Result
     Ok(())
 }
 
+static MIC_TEST: OnceLock<Mutex<Option<audio::Capture>>> = OnceLock::new();
+
+fn mic_test_slot() -> &'static Mutex<Option<audio::Capture>> {
+    MIC_TEST.get_or_init(|| Mutex::new(None))
+}
+
+pub fn stop_mic_test_inner() {
+    if let Ok(mut guard) = mic_test_slot().lock() {
+        let _ = guard.take();
+    }
+}
+
+#[tauri::command]
+pub fn start_mic_test(app: tauri::AppHandle, device: Option<String>) -> Result<(), String> {
+    stop_mic_test_inner();
+    let device_name = device.unwrap_or_default();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let cap = audio::start(&device_name, tx).map_err(|e| format!("无法打开麦克风：{e:#}"))?;
+    *mic_test_slot().lock().unwrap() = Some(cap);
+
+    tauri::async_runtime::spawn(async move {
+        let started = Instant::now();
+        let mut last_emit = Instant::now() - Duration::from_millis(100);
+        while let Some(msg) = rx.recv().await {
+            if started.elapsed() >= Duration::from_secs(30) {
+                stop_mic_test_inner();
+                let _ = app.emit(
+                    "tapsay://mic-level",
+                    serde_json::json!({ "level": 0.0, "stopped": true }),
+                );
+                break;
+            }
+            match msg {
+                AudioMsg::Level(level) => {
+                    if last_emit.elapsed() >= Duration::from_millis(55) {
+                        last_emit = Instant::now();
+                        let _ = app.emit(
+                            "tapsay://mic-level",
+                            serde_json::json!({ "level": level }),
+                        );
+                    }
+                }
+                AudioMsg::Error(err) => {
+                    stop_mic_test_inner();
+                    let _ = app.emit(
+                        "tapsay://mic-level",
+                        serde_json::json!({ "level": 0.0, "stopped": true, "error": err }),
+                    );
+                    break;
+                }
+                AudioMsg::Pcm(_) => {}
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn stop_mic_test() {
+    stop_mic_test_inner();
+}
+
+#[tauri::command]
+pub async fn test_asr(asr: AsrConfig) -> Result<serde_json::Value, String> {
+    let mut cfg = asr;
+    cfg.migrate();
+    if !cfg.is_configured() {
+        return Err("请先填写当前识别服务的 API Key 或服务地址".into());
+    }
+    let started = Instant::now();
+    let (audio_tx, audio_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
+    let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<AsrEvent>();
+
+    // Send 300ms of silence and close the stream so the provider completes a real
+    // handshake + authentication round-trip without billing meaningful audio.
+    let _ = audio_tx.send(vec![0i16; 4800]);
+    drop(audio_tx);
+
+    match cfg.provider() {
+        "qwen" => {
+            let q = cfg.qwen.clone();
+            tokio::spawn(async move {
+                asr_qwen::run_session(q, Vec::new(), audio_rx, ev_tx).await;
+            });
+        }
+        "openai" => {
+            let o = cfg.openai.clone();
+            tokio::spawn(async move {
+                asr_openai::run_session(o, audio_rx, ev_tx).await;
+            });
+        }
+        _ => {
+            let d = cfg.doubao.clone();
+            tokio::spawn(async move {
+                asr::run_session(d, Vec::new(), audio_rx, ev_tx).await;
+            });
+        }
+    }
+
+    let deadline = tokio::time::sleep(Duration::from_secs(12));
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            _ = &mut deadline => {
+                return Err("连接测试超时（12 秒），请检查网络或服务地址".into());
+            }
+            ev = ev_rx.recv() => {
+                match ev {
+                    Some(AsrEvent::Error(e)) => return Err(e),
+                    Some(AsrEvent::Final(_)) | None => {
+                        let ms = started.elapsed().as_millis() as u64;
+                        return Ok(serde_json::json!({ "ok": true, "ms": ms }));
+                    }
+                    Some(AsrEvent::Partial(_)) => {}
+                }
+            }
+        }
+    }
+}
+
+fn parse_semver(s: &str) -> (u32, u32, u32) {
+    let clean = s.trim().trim_start_matches(['v', 'V']);
+    let mut parts = clean.split('.').map(|p| {
+        p.chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse::<u32>()
+            .unwrap_or(0)
+    });
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+#[tauri::command]
+pub async fn check_update() -> Result<serde_json::Value, String> {
+    let current = env!("CARGO_PKG_VERSION");
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .user_agent(format!("TapSay/{current}"))
+        .build()
+        .map_err(|e| format!("初始化网络客户端失败：{e}"))?;
+
+    let resp = client
+        .get("https://api.github.com/repos/vigilancez/TapSay/releases/latest")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("检查更新失败（无法访问 GitHub）：{e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("GitHub 返回状态 {}", resp.status()));
+    }
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("读取更新信息失败：{e}"))?;
+    let v: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| format!("解析更新信息失败：{e}"))?;
+
+    let tag = v
+        .get("tag_name")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim();
+    if tag.is_empty() {
+        return Err("未找到已发布的版本信息".into());
+    }
+    let url = v
+        .get("html_url")
+        .and_then(|x| x.as_str())
+        .unwrap_or("https://github.com/vigilancez/TapSay/releases/latest");
+    let has_update = parse_semver(tag) > parse_semver(current);
+
+    Ok(serde_json::json!({
+        "current": current,
+        "latest": tag.trim_start_matches(['v', 'V']),
+        "tag": tag,
+        "has_update": has_update,
+        "url": url,
+    }))
+}
+
 #[tauri::command]
 pub fn quit_app(app: tauri::AppHandle, state: SharedState<'_>) {
+    stop_mic_test_inner();
     state.inner().quitting.store(true, std::sync::atomic::Ordering::SeqCst);
     log::info("quit requested from settings");
     app.exit(0);

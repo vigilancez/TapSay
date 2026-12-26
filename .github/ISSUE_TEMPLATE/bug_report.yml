@@ -1,0 +1,41 @@
+name: Bug Report / 问题反馈
+description: Report a bug or unexpected behavior in TapSay (Windows or Android)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / 平台
+      options:
+        - Windows (Installer / 安装版)
+        - Windows (Portable / 单文件绿色版)
+        - Android App
+        - Both / 双端协同
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: TapSay Version / 软件版本
+      placeholder: "e.g. v1.2.1"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS Version / 系统版本
+      placeholder: "e.g. Windows 11 24H2 / Android 14"
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / 问题描述与复现步骤
+      placeholder: "Describe what you did, what you expected, and what happened instead."
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / 相关日志（可选，请注意脱敏）
+      description: "Windows log path: %APPDATA%\\TapSay\\tapsay.log (please remove any private text before pasting)"
+      render: text

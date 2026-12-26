@@ -94,7 +94,7 @@ fn main() {
             );
             lan::restart(&shared);
             bt::restart(&shared);
-            if let Err(e) = build_tray(&handle) {
+            if let Err(e) = build_tray(&handle, cfg.is_english()) {
                 log::error(&format!("tray icon failed: {e}"));
             }
 
@@ -113,6 +113,7 @@ fn main() {
             // Closing settings really destroys it; the process keeps running.
             if let tauri::WindowEvent::Destroyed = event {
                 hotkey::set_capture_suspended(false);
+                commands::stop_mic_test_inner();
                 log::info(&format!("window {} destroyed", window.label()));
             }
         })
@@ -126,10 +127,15 @@ fn main() {
             commands::begin_hotkey_capture,
             commands::finish_hotkey_capture,
             commands::test_ai_polish,
+            commands::test_asr,
+            commands::start_mic_test,
+            commands::stop_mic_test,
+            commands::check_update,
             commands::polish_history_item,
             commands::open_url,
             commands::preview_postprocess,
             commands::set_theme,
+            commands::set_language,
             commands::open_settings,
             commands::show_settings,
             commands::open_log_folder,
@@ -156,13 +162,42 @@ fn main() {
     });
 }
 
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+pub fn refresh_tray(app: &AppHandle, is_en: bool) {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+
+    let Some(tray) = app.tray_by_id("main") else {
+        return;
+    };
+    let (s_set, s_log, s_quit, s_tip) = if is_en {
+        ("Settings…", "Open Log Folder", "Quit", "TapSay Voice Input")
+    } else {
+        ("设置…", "打开日志目录", "退出", "TapSay 语音输入")
+    };
+    if let (Ok(settings), Ok(log_item), Ok(quit), Ok(sep)) = (
+        MenuItem::with_id(app, "settings", s_set, true, None::<&str>),
+        MenuItem::with_id(app, "log", s_log, true, None::<&str>),
+        MenuItem::with_id(app, "quit", s_quit, true, None::<&str>),
+        PredefinedMenuItem::separator(app),
+    ) {
+        if let Ok(menu) = Menu::with_items(app, &[&settings, &log_item, &sep, &quit]) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+    let _ = tray.set_tooltip(Some(s_tip));
+}
+
+fn build_tray(app: &AppHandle, is_en: bool) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    let settings = MenuItem::with_id(app, "settings", "设置…", true, None::<&str>)?;
-    let log_item = MenuItem::with_id(app, "log", "打开日志目录", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let (s_set, s_log, s_quit, s_tip) = if is_en {
+        ("Settings…", "Open Log Folder", "Quit", "TapSay Voice Input")
+    } else {
+        ("设置…", "打开日志目录", "退出", "TapSay 语音输入")
+    };
+    let settings = MenuItem::with_id(app, "settings", s_set, true, None::<&str>)?;
+    let log_item = MenuItem::with_id(app, "log", s_log, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", s_quit, true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&settings, &log_item, &sep, &quit])?;
 
@@ -170,7 +205,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
     TrayIconBuilder::with_id("main")
         .icon(icon)
-        .tooltip("TapSay 语音输入")
+        .tooltip(s_tip)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {

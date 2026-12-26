@@ -36,6 +36,10 @@ impl ExportOptions {
     }
 }
 
+fn default_system_lang() -> String {
+    "system".into()
+}
+
 /// Portable subset of `Config` (excludes machine-bound autostart and all phone-mic
 /// network/Bluetooth/pairing settings).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,6 +57,8 @@ pub struct PortableSettings {
     pub history_limit: usize,
     pub history_retention_days: u32,
     pub theme: String,
+    #[serde(default = "default_system_lang")]
+    pub language: String,
 }
 
 impl From<&Config> for PortableSettings {
@@ -70,6 +76,7 @@ impl From<&Config> for PortableSettings {
             history_limit: cfg.history_limit,
             history_retention_days: cfg.history_retention_days,
             theme: cfg.theme.clone(),
+            language: cfg.language.clone(),
         }
     }
 }
@@ -99,6 +106,11 @@ impl PortableSettings {
             "light".into()
         } else {
             "dark".into()
+        };
+        cfg.language = match self.language.as_str() {
+            "zh" => "zh".into(),
+            "en" => "en".into(),
+            _ => "system".into(),
         };
     }
 }

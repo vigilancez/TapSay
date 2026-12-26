@@ -20,6 +20,28 @@ enum class ThemeMode(val key: String, val label: String) {
 /** Resolves [ThemeMode] into "is dark". */
 fun ThemeMode.isDark(): Boolean = this == ThemeMode.DARK
 
+/** Interface language preference: system default, Simplified Chinese, or English. */
+enum class AppLanguage(val key: String) {
+    SYSTEM("system"),
+    ZH("zh"),
+    EN("en"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): AppLanguage = when (key) {
+            ZH.key -> ZH
+            EN.key -> EN
+            else -> SYSTEM
+        }
+    }
+}
+
+fun AppLanguage.isEnglish(): Boolean = when (this) {
+    AppLanguage.EN -> true
+    AppLanguage.ZH -> false
+    AppLanguage.SYSTEM -> !java.util.Locale.getDefault().language.equals("zh", ignoreCase = true)
+}
+
 /** How the phone streams audio to the PC. */
 enum class TransportMode(val key: String, val label: String) {
     NETWORK("network", "网络"),
@@ -43,6 +65,12 @@ class UiPrefs(context: Context) {
         get() = ThemeMode.fromKey(prefs.getString(KEY_THEME, null))
         set(value) {
             prefs.edit().putString(KEY_THEME, value.key).apply()
+        }
+
+    var language: AppLanguage
+        get() = AppLanguage.fromKey(prefs.getString(KEY_LANGUAGE, null))
+        set(value) {
+            prefs.edit().putString(KEY_LANGUAGE, value.key).apply()
         }
 
     var transportMode: TransportMode
@@ -80,6 +108,7 @@ class UiPrefs(context: Context) {
     companion object {
         private const val PREFS_NAME = "ui"
         private const val KEY_THEME = "theme"
+        private const val KEY_LANGUAGE = "language"
         private const val KEY_TRANSPORT = "transport"
         private const val KEY_BT_ADDRESS = "bt_address"
         private const val KEY_BT_NAME = "bt_name"

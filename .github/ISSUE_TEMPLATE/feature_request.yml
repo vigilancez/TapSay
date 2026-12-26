@@ -1,0 +1,28 @@
+name: Feature Request / 功能建议
+description: Suggest an improvement or new feature for TapSay
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope / 涉及端
+      options:
+        - Windows Desktop
+        - Android Companion
+        - Both / 双端
+        - Docs / Website
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use Case / 使用场景
+      placeholder: "What problem are you trying to solve?"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / 期望的实现方式
+      placeholder: "How would you like this to work?"

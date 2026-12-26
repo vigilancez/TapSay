@@ -5,7 +5,7 @@
   <p>Speak directly with your PC microphone, or turn your Android phone into a wireless mic over LAN, Tailscale, or Classic Bluetooth.</p>
   <p>
     <a href="https://vigilancez.github.io/TapSay/"><strong>Website</strong></a> ·
-    <a href="https://github.com/vigilancez/TapSay/releases/latest"><strong>Download v1.2.1</strong></a> ·
+    <a href="https://github.com/vigilancez/TapSay/releases/latest"><strong>Download v1.3.0</strong></a> ·
     <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
   </p>
 </div>
@@ -25,6 +25,8 @@
 - **Android Companion App** — Unifies **LAN Wi-Fi** (QR pairing + mDNS + AES-256-GCM), **Tailscale**, and **Classic Bluetooth RFCOMM** (no Wi-Fi or QR needed) under one PC button; long-press to switch channels, toggle `✦ AI Polish` on/off, or swipe left to send text directly from your phone IME.
 - **Remote Desktop & VM Hotkey Compatibility** — Optional **RDP / Remote Control Compatibility** mode in **General Settings** (default off) uses zero-polling Windows `SetWinEventHook` events to seamlessly re-top the hotkey hook only when switching into RDP (`mstsc` / `msrdc`), VMware, VirtualBox, ToDesk, Sunlogin, RustDesk, AnyDesk, Parsec, etc., leaving games and everyday apps untouched.
 - **Zero-UAC Default & On-Demand Elevation** — Runs as a standard user out of the box (friendly to locked-down corporate PCs) with bilingual Chinese/English installer, one-click **Restart as Administrator**, optional **Always launch as admin**, and dual-mode Windows autostart.
+- **Full Bilingual UI (Chinese / English)** — Both Windows (Settings, Tray menu, native Overlay) and Android follow your system language by default and support instant switching between System / 简体中文 / English.
+- **Built-in Diagnostics & Update Check** — Test Doubao / Qwen / Local ASR connectivity in one click, check microphone input with a live level meter, and check GitHub Releases for updates directly in Settings.
 - **History, Post-Processing & Backup** — Refreshed desktop UI with unified SVG sidebar icons. Tray click opens straight to recognition history, preserving original unpolished text alongside AI-polished output with one-click re-polishing in any style. Includes custom hotwords, punctuation cleanup, and full export/import backup (including ASR & AI Polish keys/styles, auto-excluding machine-bound LAN/Bluetooth settings).
 
 ## Download
@@ -33,9 +35,11 @@ Get the latest binaries from [GitHub Releases](https://github.com/vigilancez/Tap
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| Windows (x64) | `TapSay-1.2.1-win64-setup.exe` | Bilingual (ZH/EN) installer with Start Menu / Desktop shortcuts |
-| Windows (x64) | `TapSay-1.2.1-win64.exe` | Single-file portable executable, zero install |
-| Android 8.0+ | `TapSayMic-1.2.1.apk` | Signed release APK for wireless mic & phone IME send |
+| Windows (x64) | `TapSay-1.3.0-win64-setup.exe` | Bilingual (ZH/EN) installer with Start Menu / Desktop shortcuts |
+| Windows (x64) | `TapSay-1.3.0-win64.exe` | Single-file portable executable, zero install |
+| Android 8.0+ | `TapSayMic-1.3.0.apk` | Signed release APK for wireless mic & phone IME send |
+
+> **Windows SmartScreen note**: TapSay is unsigned open-source software. If Windows shows *"Windows protected your PC"* on first launch, click **More info → Run anyway** (you can verify binaries against `SHA256SUMS.txt`).
 
 ## Quick Start
 
@@ -47,8 +51,10 @@ Get the latest binaries from [GitHub Releases](https://github.com/vigilancez/Tap
 
 Built natively with **Rust + Tauri v2** (Windows) and **Kotlin + Jetpack Compose** (Android).
 
+- Setup guide (API keys & local models): [docs/setup-guide.md](docs/setup-guide.md)
 - Architecture & design notes: [tapsay_design.md](tapsay_design.md)
 - Companion protocol: [docs/protocol.md](docs/protocol.md)
+- License: [MIT](LICENSE)
 
 ---
 

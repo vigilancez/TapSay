@@ -56,6 +56,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _themeMode = MutableStateFlow(uiPrefs.themeMode)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private val _language = MutableStateFlow(uiPrefs.language)
+    val language: StateFlow<AppLanguage> = _language.asStateFlow()
+
     /** Every configured computer, newest first. */
     private val _devices = MutableStateFlow(deviceStore.list())
     val devices: StateFlow<List<Device>> = _devices.asStateFlow()
@@ -259,6 +262,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemeMode(mode: ThemeMode) {
         uiPrefs.themeMode = mode
         _themeMode.value = mode
+    }
+
+    fun setLanguage(lang: AppLanguage) {
+        uiPrefs.language = lang
+        _language.value = lang
     }
 
     fun onQrPayload(contents: String) {

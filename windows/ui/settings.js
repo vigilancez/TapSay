@@ -1,25 +1,46 @@
 // Settings window logic. Plain DOM, no framework, no build step.
-const TITLE = {
+const I18N = window.TAPSAY_I18N;
+const T = (zh, en) => (I18N ? I18N.t(zh, en) : zh);
+const KN = (name) => (I18N ? I18N.keyName(name) : name);
+
+const TITLE_ZH = {
   asr: ["识别服务", "豆包 / 千问 / 本地模型"],
   recording: ["触发与录音", "热键、轻点判定与麦克风"],
   text: ["文本处理", "标点、空白与识别热词"],
   ai: ["AI 整理", "独立触发键 · DeepSeek / OpenAI 兼容模型润色"],
   phone: ["手机麦克风", "把安卓手机当成无线麦克风"],
-  general: ["常规设置", "运行权限与开机自启"],
+  general: ["常规设置", "界面语言、运行权限、远程兼容与开机自启"],
   history: ["识别历史", "最近上屏的文字"],
   backup: ["数据备份", "导出与导入应用设置、API Key、热词和历史"],
   about: ["关于", "版本、数据目录与用法"],
 };
+const TITLE_EN = {
+  asr: ["ASR Service", "Doubao / Qwen / Local Model"],
+  recording: ["Trigger & Mic", "Hotkey, tap threshold & microphone"],
+  text: ["Post-Process", "Punctuation, output mode & hotwords"],
+  ai: ["AI Polish", "Secondary hotkey · DeepSeek / OpenAI-compatible"],
+  phone: ["Phone Mic", "Use your Android phone as a wireless mic"],
+  general: ["General", "Language, privileges, remote compat & startup"],
+  history: ["History", "Recently inserted transcripts"],
+  backup: ["Backup", "Export & import settings, API keys, hotwords & history"],
+  about: ["About", "Version, data folder & usage"],
+};
+let activeTab = "history";
+function titleOf(tab) {
+  const map = I18N && I18N.isEn() ? TITLE_EN : TITLE_ZH;
+  return map[tab] || TITLE_ZH[tab];
+}
 
 /** Sample used by the "填示例" button: exercises replacement and number protection. */
-const PREVIEW_SAMPLE = "中午吃西红柿炒蛋还是红烧肉？顺便帮我带杯咖啡。";
+function previewSample() {
+  return T(
+    "中午吃西红柿炒蛋还是红烧肉？顺便帮我带杯咖啡。",
+    "Let's grab lunch at 12:30, and maybe coffee after?"
+  );
+}
 
 /** Theme button toggles between dark and light. */
 const THEME_CYCLE = ["dark", "light"];
-const THEME_LABEL = {
-  dark: "☾ 暗色",
-  light: "☀ 明亮",
-};
 let themeMode = "dark";
 
 function applyTheme(resolved) {
@@ -28,7 +49,24 @@ function applyTheme(resolved) {
 
 function renderThemeButton() {
   const btn = $("btnTheme");
-  btn.textContent = THEME_LABEL[themeMode] || THEME_LABEL.dark;
+  btn.textContent =
+    themeMode === "light" ? T("☀ 明亮", "☀ Light") : T("☾ 暗色", "☾ Dark");
+}
+
+function paintLanguage(cfg, rt) {
+  const pref = (cfg && cfg.language) || "system";
+  const resolved = (rt && rt.language) || (pref === "en" ? "en" : "zh");
+  document.querySelectorAll("#langChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.lang === pref);
+  });
+  if (I18N) {
+    I18N.applyDomLanguage(resolved);
+  }
+  const pair = titleOf(activeTab);
+  if (pair) {
+    $("paneTitle").textContent = pair[0];
+    $("paneHint").textContent = pair[1];
+  }
 }
 
 const $ = (id) => document.getElementById(id);
@@ -167,7 +205,7 @@ function paintAi(ai) {
   const cfg = ai || {};
   cfg.custom_presets = Array.isArray(cfg.custom_presets) ? cfg.custom_presets : [];
   $("aiEnabled").checked = !!cfg.enabled;
-  $("aiHotkeyName").textContent = (state.runtime && state.runtime.ai_hotkey_name) || "右 Ctrl";
+  $("aiHotkeyName").textContent = KN((state.runtime && state.runtime.ai_hotkey_name) || "右 Ctrl");
 
   const provider = cfg.provider === "openai" ? "openai" : "deepseek";
   document.querySelectorAll("#aiProviderChips button").forEach((btn) => {
@@ -223,11 +261,12 @@ function paint() {
   const cfg = state.config;
   const rt = state.runtime;
 
+  paintLanguage(cfg, rt);
   paintAsr(cfg.asr);
   paintAi(cfg.ai);
 
-  $("hotkeyName").textContent = rt.hotkey_name;
-  $("hotkeyState").textContent = "触发键 " + rt.hotkey_name;
+  $("hotkeyName").textContent = KN(rt.hotkey_name);
+  $("hotkeyState").textContent = T("触发键 ", "Hotkey: ") + KN(rt.hotkey_name);
   $("tapThreshold").value = cfg.tap_threshold_ms;
   $("tapValue").textContent = cfg.tap_threshold_ms + " ms";
   $("removePeriod").checked = !!cfg.remove_trailing_period;
@@ -244,14 +283,16 @@ function paint() {
 
   const mics = state.mics || [];
   const current = cfg.mic_device || "";
-  const options = ['<option value="">系统默认麦克风</option>'].concat(
+  const options = [`<option value="">${T("系统默认麦克风", "System Default Microphone")}</option>`].concat(
     mics.map(
       (name) =>
         `<option value="${escapeAttr(name)}"${name === current ? " selected" : ""}>${escapeHtml(name)}</option>`
     )
   );
   if (current && !mics.includes(current)) {
-    options.push(`<option value="${escapeAttr(current)}" selected>${escapeHtml(current)}（已不存在）</option>`);
+    options.push(
+      `<option value="${escapeAttr(current)}" selected>${escapeHtml(current)}${T("（已不存在）", " (missing)")}</option>`
+    );
   }
   $("micSelect").innerHTML = options.join("");
 
@@ -306,7 +347,9 @@ function paint() {
   themeMode = cfg.theme === "light" ? "light" : "dark";
   renderThemeButton();
   applyTheme(rt.theme);
-  $("adminText").textContent = rt.admin ? "管理员" : "普通权限（如需往管理员窗口打字可按需提权）";
+  $("adminText").textContent = rt.admin
+    ? T("管理员", "Administrator")
+    : T("普通权限（如需往管理员窗口打字可按需提权）", "Standard user (elevate on demand for admin windows)");
   const btnAdmin = $("btnRestartAdmin");
   if (btnAdmin) btnAdmin.hidden = !!rt.admin;
   $("dataDir").textContent = rt.data_dir;
@@ -317,8 +360,12 @@ function paint() {
   const adminState = $("adminState");
   adminState.className = "state" + (rt.admin ? "" : " warn");
   adminState.disabled = !!rt.admin;
-  adminState.title = rt.admin ? "当前以管理员权限运行" : "点击前往「常规设置」提升为管理员权限";
-  adminState.querySelector("span").textContent = rt.admin ? "管理员模式" : "普通权限 · 去提权 ›";
+  adminState.title = rt.admin
+    ? T("当前以管理员权限运行", "Running as Administrator")
+    : T("点击前往「常规设置」提升为管理员权限", "Click to elevate in General settings");
+  adminState.querySelector("span").textContent = rt.admin
+    ? T("管理员模式", "Administrator")
+    : T("普通权限 · 去提权 ›", "Standard · Elevate ›");
 }
 
 function escapeHtml(text) {
@@ -361,13 +408,17 @@ function paintHistory() {
       const presetLabel = presetLabelOf(item.ai_preset);
       const badge =
         item.source === "phone"
-          ? '<span class="badge phone">手机</span>'
+          ? `<span class="badge phone">${T("手机", "Phone")}</span>`
           : item.source === "pc-ai" || hasRaw
-            ? `<span class="badge ai">${presetLabel ? `AI 整理 · ${escapeHtml(presetLabel)}` : "AI 整理"}</span>`
-            : '<span class="badge">电脑</span>';
+            ? `<span class="badge ai">${presetLabel ? `${T("AI 整理", "AI Polish")} · ${escapeHtml(presetLabel)}` : T("AI 整理", "AI Polish")}</span>`
+            : `<span class="badge">${T("电脑", "PC")}</span>`;
       const seconds = ((item.ms || 0) / 1000).toFixed(1);
       const isOpen = expandedHistory.has(index);
-      const toggleText = isOpen ? "收起" : hasRaw ? "展开原文" : "AI 整理";
+      const toggleText = isOpen
+        ? T("收起", "Hide")
+        : hasRaw
+          ? T("展开原文", "Show Raw")
+          : T("AI 整理", "AI Polish");
       const curPreset = allPresets.some((p) => p.id === item.ai_preset) ? item.ai_preset : defaultPreset;
       const presetOptions = allPresets
         .map(
@@ -382,17 +433,17 @@ function paintHistory() {
               hasRaw
                 ? `<div class="hitem-raw">
                     <div class="hitem-raw-body">
-                      <span class="hitem-raw-label">原始文本</span>
+                      <span class="hitem-raw-label">${T("原始文本", "Original text")}</span>
                       <div class="hitem-raw-text">${escapeHtml(item.raw_text)}</div>
                     </div>
-                    <button class="ghost sm" data-retype-raw="${index}">上屏原文</button>
+                    <button class="ghost sm" data-retype-raw="${index}">${T("上屏原文", "Insert Raw")}</button>
                   </div>`
                 : ""
             }
             <div class="hitem-repolish">
-              <label>整理风格</label>
+              <label>${T("整理风格", "Style")}</label>
               <select class="hitem-preset" data-preset-for="${index}">${presetOptions}</select>
-              <button class="ghost sm" data-repolish="${index}">${hasRaw ? "重新整理" : "开始整理"}</button>
+              <button class="ghost sm" data-repolish="${index}">${hasRaw ? T("重新整理", "Re-Polish") : T("开始整理", "Polish")}</button>
             </div>
           </div>`
         : "";
@@ -405,7 +456,7 @@ function paintHistory() {
           </div>
           <div class="hitem-actions">
             <button class="ghost sm" data-toggle-raw="${index}">${toggleText}</button>
-            <button class="ghost sm" data-retype="${index}">重新上屏</button>
+            <button class="ghost sm" data-retype="${index}">${T("重新上屏", "Insert")}</button>
           </div>
         </div>
         ${detailHtml}
@@ -417,14 +468,18 @@ function paintHistory() {
 // ------------------------------------------------------------------ events
 
 function selectTab(tab) {
-  if (!TITLE[tab]) return;
+  if (!TITLE_ZH[tab]) return;
+  activeTab = tab;
+  if (tab !== "recording" && micTesting) {
+    stopMicTest();
+  }
   document.querySelectorAll("nav button").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
   });
   document.querySelectorAll(".pane").forEach((pane) => {
     pane.classList.toggle("active", pane.id === "pane-" + tab);
   });
-  const [title, hint] = TITLE[tab];
+  const [title, hint] = titleOf(tab);
   $("paneTitle").textContent = title;
   $("paneHint").textContent = hint;
 }
@@ -580,8 +635,20 @@ async function refreshPreview() {
 
 $("previewIn").addEventListener("input", schedulePreview);
 $("btnSample").addEventListener("click", () => {
-  $("previewIn").value = PREVIEW_SAMPLE;
+  $("previewIn").value = previewSample();
   refreshPreview();
+});
+
+document.querySelectorAll("#langChips button").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const lang = btn.dataset.lang;
+    try {
+      state = await invoke("set_language", { language: lang });
+      paint();
+    } catch (error) {
+      toast(String(error), "err");
+    }
+  });
 });
 
 $("btnTheme").addEventListener("click", async () => {
@@ -599,7 +666,120 @@ $("btnTheme").addEventListener("click", async () => {
 api.event.listen("tapsay://theme", (event) => applyTheme(event.payload));
 $("micSelect").addEventListener("change", () => {
   state.config.mic_device = $("micSelect").value;
+  if (micTesting) stopMicTest();
   markDirty();
+});
+
+let micTesting = false;
+async function stopMicTest(hintText) {
+  micTesting = false;
+  $("btnMicTest").textContent = "测试麦克风";
+  $("micMeterFill").style.width = "0%";
+  if (hintText !== undefined) {
+    $("micTestHint").textContent = hintText;
+    $("micTestHint").className = "help";
+  }
+  try {
+    await invoke("stop_mic_test");
+  } catch (_) {}
+}
+
+$("btnMicTest").addEventListener("click", async () => {
+  if (micTesting) {
+    await stopMicTest("已停止测试");
+    return;
+  }
+  micTesting = true;
+  $("btnMicTest").textContent = "停止测试";
+  $("micTestHint").textContent = "正在监听麦克风，请说话（30 秒后自动停止）…";
+  $("micTestHint").className = "help";
+  try {
+    await invoke("start_mic_test", { device: $("micSelect").value || "" });
+  } catch (error) {
+    micTesting = false;
+    $("btnMicTest").textContent = "测试麦克风";
+    $("micMeterFill").style.width = "0%";
+    $("micTestHint").textContent = String(error);
+    $("micTestHint").className = "help error";
+  }
+});
+
+api.event.listen("tapsay://mic-level", (event) => {
+  const payload = event.payload || {};
+  if (payload.error) {
+    micTesting = false;
+    $("btnMicTest").textContent = "测试麦克风";
+    $("micMeterFill").style.width = "0%";
+    $("micTestHint").textContent = "麦克风错误：" + payload.error;
+    $("micTestHint").className = "help error";
+    return;
+  }
+  if (payload.stopped) {
+    micTesting = false;
+    $("btnMicTest").textContent = "测试麦克风";
+    $("micMeterFill").style.width = "0%";
+    $("micTestHint").textContent = "测试已自动结束";
+    $("micTestHint").className = "help";
+    return;
+  }
+  if (!micTesting) return;
+  const lv = Math.max(0, Math.min(1, Number(payload.level) || 0));
+  const pct = Math.min(100, Math.round(Math.pow(lv, 0.55) * 100));
+  $("micMeterFill").style.width = pct + "%";
+});
+
+$("btnTestAsr").addEventListener("click", async () => {
+  const btn = $("btnTestAsr");
+  const out = $("asrTestResult");
+  btn.disabled = true;
+  out.textContent = "正在连接当前识别服务…";
+  out.className = "help";
+  try {
+    const res = await invoke("test_asr", { asr: state.config.asr });
+    out.textContent = `连接与鉴权正常（${res.ms} ms）`;
+    out.className = "help";
+  } catch (error) {
+    out.textContent = "测试失败：" + error;
+    out.className = "help error";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+let latestUpdateUrl = "";
+$("btnCheckUpdate").addEventListener("click", async () => {
+  const btn = $("btnCheckUpdate");
+  const status = $("updateStatus");
+  const link = $("btnUpdateLink");
+  btn.disabled = true;
+  btn.textContent = "检查中…";
+  status.hidden = false;
+  status.className = "help";
+  status.textContent = "正在连接 GitHub Releases…";
+  link.hidden = true;
+  try {
+    const res = await invoke("check_update");
+    if (res && res.has_update) {
+      latestUpdateUrl = res.url || "https://github.com/vigilancez/TapSay/releases/latest";
+      status.textContent = `发现新版本 ${res.tag}（当前 v${res.current}）`;
+      link.textContent = "前往下载 →";
+      link.hidden = false;
+    } else {
+      status.textContent = `当前已是最新版本（v${(res && res.current) || ""}）`;
+    }
+  } catch (error) {
+    status.textContent = String(error);
+    status.className = "help error";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "检查更新";
+  }
+});
+
+$("btnUpdateLink").addEventListener("click", () => {
+  if (latestUpdateUrl) {
+    invoke("open_url", { url: latestUpdateUrl }).catch((e) => toast(String(e), "err"));
+  }
 });
 
 onToggle("btEnabled", (v) => (state.config.bt_enabled = v));

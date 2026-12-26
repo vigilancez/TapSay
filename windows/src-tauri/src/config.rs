@@ -328,6 +328,8 @@ pub struct Config {
     pub pair_secret: String,
     /// "dark" | "light"
     pub theme: String,
+    /// "system" | "zh" | "en"
+    pub language: String,
 }
 
 impl Default for Config {
@@ -356,11 +358,30 @@ impl Default for Config {
             pair_id: String::new(),
             pair_secret: String::new(),
             theme: "dark".into(),
+            language: "system".into(),
         }
     }
 }
 
 impl Config {
+    pub fn resolved_language(&self) -> &'static str {
+        match self.language.as_str() {
+            "zh" => "zh",
+            "en" => "en",
+            _ => {
+                if crate::winx::is_system_chinese() {
+                    "zh"
+                } else {
+                    "en"
+                }
+            }
+        }
+    }
+
+    pub fn is_english(&self) -> bool {
+        self.resolved_language() == "en"
+    }
+
     pub fn is_clipboard_mode(&self) -> bool {
         self.output_mode != "sendinput"
     }

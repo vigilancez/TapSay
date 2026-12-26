@@ -104,6 +104,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.tapsay.mic.AppLanguage
 import com.tapsay.mic.BtDeviceInfo
 import com.tapsay.mic.ConnectionChannel
 import com.tapsay.mic.ConnectionStatus
@@ -124,6 +125,8 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
     val homeDevices by viewModel.homeDevices.collectAsStateWithLifecycle()
     val activeKey by viewModel.activeKey.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val language by viewModel.language.collectAsStateWithLifecycle()
+    val s = LocalStrings.current
     val btDevices by viewModel.btDevices.collectAsStateWithLifecycle()
     val btPermissionGranted by viewModel.btPermissionGranted.collectAsStateWithLifecycle()
     val btEnabled by viewModel.btEnabled.collectAsStateWithLifecycle()
@@ -164,7 +167,7 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
     val scanLauncher = rememberLauncherForActivityResult(scanContract) { result ->
         val contents = result.contents
         if (contents.isNullOrBlank()) {
-            viewModel.postNotice("未扫描到二维码")
+            viewModel.postNotice(s.noticeNoQr)
         } else {
             viewModel.onQrPayload(contents)
         }
@@ -174,9 +177,9 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
         permissionContract,
     ) { granted ->
         if (granted) {
-            viewModel.postNotice("已获得录音权限，请再次按下大按钮")
+            viewModel.postNotice(s.noticeMicGranted)
         } else {
-            viewModel.postNotice("未授予录音权限，无法录音")
+            viewModel.postNotice(s.noticeMicDenied)
         }
     }
 
@@ -186,7 +189,7 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
         if (granted) {
             viewModel.refreshBluetoothDevices()
         } else {
-            viewModel.postNotice("未授予蓝牙连接权限")
+            viewModel.postNotice(s.noticeBtDenied)
         }
     }
 
@@ -198,10 +201,10 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
         }
     }
 
-    val scanOptions = remember {
+    val scanOptions = remember(s.scanPrompt) {
         ScanOptions()
             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("将电脑端 TapSay 的配对二维码放入取景框")
+            .setPrompt(s.scanPrompt)
             .setBeepEnabled(false)
             .setOrientationLocked(true)
     }
@@ -215,7 +218,7 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
         ) == PackageManager.PERMISSION_GRANTED
         if (!granted) {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            viewModel.postNotice("请先授予录音权限")
+            viewModel.postNotice(s.noticeMicNeeded)
             false
         } else {
             viewModel.startRecording()
@@ -255,6 +258,8 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
                 btEnabled = btEnabled,
                 themeMode = themeMode,
                 onThemeChange = viewModel::setThemeMode,
+                language = language,
+                onLanguageChange = viewModel::setLanguage,
                 onScan = { scanLauncher.launch(scanOptions) },
                 onManual = { showManualDialog = true },
                 onToggleShowOnHome = viewModel::setDeviceShowOnHome,
@@ -384,7 +389,7 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
                             enabled = !ui.recording,
                         ) {
                             Text(
-                                text = "左滑或点此使用手机输入法 →",
+                                text = s.swipeForIme,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -460,15 +465,15 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
             onConfirm = { host, portText, key ->
                 val port = portText.toIntOrNull()
                 if (host.isBlank()) {
-                    "请输入电脑 IP 地址"
+                    s.errEnterIp
                 } else if (port == null) {
-                    "端口无效"
+                    s.errInvalidPort
                 } else if (key.isBlank()) {
-                    "请输入配对密钥"
+                    s.errEnterKey
                 } else if (viewModel.connectManually(host, port, key)) {
                     null
                 } else {
-                    "地址或密钥格式无效，请检查后重试"
+                    s.errInvalidManual
                 }
             },
         )
@@ -477,12 +482,13 @@ fun MainScreen(viewModel: MainViewModel = viewModel()) {
 
 @Composable
 private fun StatusSection(ui: MainUiState) {
+    val s = LocalStrings.current
     val dark = isSystemInDarkTheme()
     val label = when (ui.status) {
-        ConnectionStatus.UNPAIRED -> "未配对"
-        ConnectionStatus.CONNECTING -> "正在连接"
-        ConnectionStatus.CONNECTED -> "已连接"
-        ConnectionStatus.DISCONNECTED -> "连接失败"
+        ConnectionStatus.UNPAIRED -> s.statusUnpaired
+        ConnectionStatus.CONNECTING -> s.statusConnecting
+        ConnectionStatus.CONNECTED -> s.statusConnected
+        ConnectionStatus.DISCONNECTED -> s.statusFailed
     }
     val color = when (ui.status) {
         ConnectionStatus.UNPAIRED -> MaterialTheme.colorScheme.outline
@@ -520,7 +526,7 @@ private fun StatusSection(ui: MainUiState) {
         if (ui.recording) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = if (ui.latched) "已锁定" else "录音中",
+                text = if (ui.latched) s.statusLatched else s.statusRecording,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = if (ui.latched) Color(0xFFB26A00) else MaterialTheme.colorScheme.error,
@@ -539,6 +545,7 @@ private fun DirectTextPage(
     onSend: () -> Unit,
     onBackToVoice: () -> Unit,
 ) {
+    val s = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -554,7 +561,7 @@ private fun DirectTextPage(
                 .focusRequester(focusRequester),
             placeholder = {
                 Text(
-                    text = "输入或语音转文字…",
+                    text = s.imePlaceholder,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                 )
             },
@@ -567,7 +574,7 @@ private fun DirectTextPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onBackToVoice) {
-                Text("← 语音")
+                Text(s.imeBackVoice)
             }
             Spacer(Modifier.weight(1f))
             OutlinedButton(
@@ -575,14 +582,14 @@ private fun DirectTextPage(
                 enabled = value.isNotEmpty(),
                 shape = RoundedCornerShape(12.dp),
             ) {
-                Text("清空")
+                Text(s.imeClear)
             }
             Button(
                 onClick = onSend,
                 enabled = connected && value.isNotEmpty(),
                 shape = RoundedCornerShape(12.dp),
             ) {
-                Text("上屏")
+                Text(s.imeSend)
             }
         }
     }
@@ -671,8 +678,9 @@ private fun AiPolishToggleChip(
                 style = MaterialTheme.typography.labelMedium,
                 color = fg,
             )
+            val s = LocalStrings.current
             Text(
-                text = if (enabled) "AI 整理：开" else "AI 整理：关",
+                text = if (enabled) s.aiPolishOn else s.aiPolishOff,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Medium,
                 color = fg,
@@ -683,6 +691,7 @@ private fun AiPolishToggleChip(
 
 @Composable
 private fun SessionMeter(ui: MainUiState) {
+    val s = LocalStrings.current
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -690,7 +699,7 @@ private fun SessionMeter(ui: MainUiState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (ui.recording) "输入电平" else "待机",
+                text = if (ui.recording) s.meterInput else s.meterIdle,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -810,18 +819,19 @@ private fun RecordButton(
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val s = LocalStrings.current
             val primaryText = when {
-                cancelArmed -> "松开取消"
-                ui.latched -> "已锁定"
-                ui.recording -> "录音中"
-                ui.status == ConnectionStatus.CONNECTED -> "按住说话"
-                else -> "点击连接"
+                cancelArmed -> s.btnReleaseCancel
+                ui.latched -> s.btnLocked
+                ui.recording -> s.btnRecording
+                ui.status == ConnectionStatus.CONNECTED -> s.btnHoldSpeak
+                else -> s.btnTapConnect
             }
             val secondaryText = when {
-                cancelArmed -> "不会上屏"
-                ui.latched -> "轻点结束"
-                ui.recording -> "松开发送"
-                ui.status == ConnectionStatus.CONNECTED -> "轻点锁定"
+                cancelArmed -> s.subWontInsert
+                ui.latched -> s.subTapStop
+                ui.recording -> s.subReleaseSend
+                ui.status == ConnectionStatus.CONNECTED -> s.subTapLock
                 else -> null
             }
             Text(
@@ -992,10 +1002,16 @@ private fun ChannelPickerDialog(
     onDismiss: () -> Unit,
     onSelect: (ConnectionChannel) -> Unit,
 ) {
+    val s = LocalStrings.current
     val active = device.activeChannel
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("切换 ${device.label} 连接方式") },
+        title = {
+            Text(
+                if (s.isEn) "Switch channel for ${device.label}"
+                else "切换 ${device.label} 连接方式",
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 device.availableChannels.forEach { ch ->
@@ -1018,7 +1034,7 @@ private fun ChannelPickerDialog(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = ch.label,
+                                    text = s.channelLabel(ch),
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (selected) {
@@ -1035,7 +1051,7 @@ private fun ChannelPickerDialog(
                             }
                             if (selected) {
                                 Text(
-                                    text = "当前",
+                                    text = if (s.isEn) "Active" else "当前",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -1046,7 +1062,7 @@ private fun ChannelPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(if (s.isEn) "Close" else "关闭") }
         },
     )
 }
@@ -1061,6 +1077,8 @@ private fun SettingsScreen(
     btEnabled: Boolean,
     themeMode: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
+    language: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit,
     onScan: () -> Unit,
     onManual: () -> Unit,
     onToggleShowOnHome: (String, Boolean) -> Unit,
@@ -1075,6 +1093,7 @@ private fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val s = LocalStrings.current
     val context = LocalContext.current
     val version = remember {
         runCatching {
@@ -1094,23 +1113,23 @@ private fun SettingsScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = s.back,
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
             Spacer(Modifier.weight(1f))
             Text(
-                "设置",
+                s.settingsTitle,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
             )
         }
         Spacer(Modifier.height(12.dp))
 
-        SettingsSectionHeader("设备管理")
+        SettingsSectionHeader(s.secDevices)
         Spacer(Modifier.height(6.dp))
         Text(
-            "同一台电脑可同时保存局域网、Tailscale 与蓝牙连接，主屏只显示一个按钮，长按按钮即可切换通道。",
+            s.secDevicesHint,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1124,7 +1143,7 @@ private fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "还没有添加电脑，请使用下方按钮扫码或手动添加。",
+                    text = s.noDevicesYet,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
@@ -1157,14 +1176,14 @@ private fun SettingsScreen(
                                     if (device.alias.isNotBlank() && device.alias != device.defaultLabel) {
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            text = "默认名：${device.defaultLabel}",
+                                            text = "${s.defaultNamePrefix}${device.defaultLabel}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                 }
                                 Text(
-                                    text = "主屏",
+                                    text = s.homeSwitch,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1191,7 +1210,7 @@ private fun SettingsScreen(
                                         FilterChip(
                                             selected = isCur,
                                             onClick = { onSwitchChannel(device.key, ch) },
-                                            label = { Text(ch.label) },
+                                            label = { Text(s.channelLabel(ch)) },
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Text(
@@ -1205,7 +1224,7 @@ private fun SettingsScreen(
                                         if (device.availableChannels.size > 1) {
                                             Spacer(Modifier.width(8.dp))
                                             SettingsActionBoxButton(
-                                                text = "移除",
+                                                text = s.remove,
                                                 destructive = true,
                                                 onClick = { onRemoveChannel(device.key, ch) },
                                             )
@@ -1226,18 +1245,18 @@ private fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 SettingsActionBoxButton(
-                                    text = "重命名",
+                                    text = s.rename,
                                     onClick = { renameTargetKey = device.key },
                                 )
                                 if (!device.hasBluetooth && btPermissionGranted && btEnabled && btDevices.isNotEmpty()) {
                                     SettingsActionBoxButton(
-                                        text = "绑定蓝牙",
+                                        text = s.bindBt,
                                         onClick = { bindTargetKey = device.key },
                                     )
                                 }
                                 Spacer(Modifier.weight(1f))
                                 SettingsActionBoxButton(
-                                    text = "删除电脑",
+                                    text = s.deletePc,
                                     destructive = true,
                                     onClick = { onRemoveDevice(device.key) },
                                 )
@@ -1256,13 +1275,13 @@ private fun SettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             AddDeviceBoxButton(
-                text = "扫码添加",
+                text = s.scanAdd,
                 onClick = onScan,
                 modifier = Modifier.weight(1f),
                 icon = { tint -> QrScanIcon(tint = tint) },
             )
             AddDeviceBoxButton(
-                text = "手动输入地址",
+                text = s.manualAdd,
                 onClick = onManual,
                 modifier = Modifier.weight(1f),
                 icon = { tint -> KeyboardInputIcon(tint = tint) },
@@ -1271,36 +1290,36 @@ private fun SettingsScreen(
 
         Spacer(Modifier.height(22.dp))
 
-        SettingsSectionHeader("蓝牙设备（免扫码）")
+        SettingsSectionHeader(s.secBt)
         Spacer(Modifier.height(8.dp))
         SettingsCard {
             Text(
-                "同名蓝牙设备会自动合并到上方已有电脑；若未自动匹配，可点击「绑定蓝牙」或直接添加为蓝牙电脑。",
+                s.secBtHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             if (!btPermissionGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 SettingsActionBoxButton(
-                    text = "授予蓝牙连接权限以读取已配对设备",
+                    text = s.grantBtPerm,
                     onClick = onRequestBtPermission,
                 )
             } else if (!btEnabled) {
                 Text(
-                    "手机蓝牙未开启",
+                    s.btDisabled,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.height(8.dp))
-                SettingsActionBoxButton(text = "刷新", onClick = onRefreshBt)
+                SettingsActionBoxButton(text = s.refresh, onClick = onRefreshBt)
             } else if (btDevices.isEmpty()) {
                 Text(
-                    "暂无已配对蓝牙设备",
+                    s.noPairedBt,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
-                SettingsActionBoxButton(text = "刷新列表", onClick = onRefreshBt)
+                SettingsActionBoxButton(text = s.refreshList, onClick = onRefreshBt)
             } else {
                 btDevices.forEachIndexed { idx, bt ->
                     val boundTo = devices.firstOrNull {
@@ -1319,7 +1338,7 @@ private fun SettingsScreen(
                         Column(Modifier.weight(1f)) {
                             Text(bt.name, style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = if (boundTo != null) "已关联：${boundTo.label}" else bt.address,
+                                text = if (boundTo != null) "${s.boundPrefix}${boundTo.label}" else bt.address,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1327,14 +1346,14 @@ private fun SettingsScreen(
                         if (boundTo == null) {
                             Spacer(Modifier.width(8.dp))
                             SettingsActionBoxButton(
-                                text = "添加",
+                                text = s.add,
                                 onClick = { onAddBluetoothDevice(bt) },
                             )
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                SettingsActionBoxButton(text = "刷新蓝牙列表", onClick = onRefreshBt)
+                SettingsActionBoxButton(text = s.refreshBtList, onClick = onRefreshBt)
             }
         }
 
@@ -1343,7 +1362,7 @@ private fun SettingsScreen(
             if (dev != null) {
                 AlertDialog(
                     onDismissRequest = { bindTargetKey = null },
-                    title = { Text("为 ${dev.label} 绑定蓝牙") },
+                    title = { Text(s.bindBtDialogTitle(dev.label)) },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             btDevices.forEach { bt ->
@@ -1371,7 +1390,7 @@ private fun SettingsScreen(
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = { bindTargetKey = null }) { Text("取消") }
+                        TextButton(onClick = { bindTargetKey = null }) { Text(s.cancel) }
                     },
                 )
             } else {
@@ -1385,11 +1404,11 @@ private fun SettingsScreen(
                 var draft by remember(key) { mutableStateOf(dev.alias) }
                 AlertDialog(
                     onDismissRequest = { renameTargetKey = null },
-                    title = { Text("自定义名称") },
+                    title = { Text(s.renameTitle) },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "默认设备名：${dev.defaultLabel}",
+                                text = "${s.defaultDeviceNamePrefix}${dev.defaultLabel}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1399,7 +1418,7 @@ private fun SettingsScreen(
                                 singleLine = true,
                                 placeholder = {
                                     Text(
-                                        text = "留空则使用默认名",
+                                        text = s.renamePlaceholder,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                                     )
                                 },
@@ -1411,10 +1430,10 @@ private fun SettingsScreen(
                         TextButton(onClick = {
                             onRenameDevice(dev.key, draft)
                             renameTargetKey = null
-                        }) { Text("保存") }
+                        }) { Text(s.save) }
                     },
                     dismissButton = {
-                        TextButton(onClick = { renameTargetKey = null }) { Text("取消") }
+                        TextButton(onClick = { renameTargetKey = null }) { Text(s.cancel) }
                     },
                 )
             } else {
@@ -1424,7 +1443,7 @@ private fun SettingsScreen(
 
         Spacer(Modifier.height(22.dp))
 
-        SettingsSectionHeader("外观")
+        SettingsSectionHeader(s.secAppearance)
         Spacer(Modifier.height(8.dp))
         SettingsCard {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1432,7 +1451,7 @@ private fun SettingsScreen(
                     FilterChip(
                         selected = themeMode == mode,
                         onClick = { onThemeChange(mode) },
-                        label = { Text(mode.label) },
+                        label = { Text(s.themeLabel(mode)) },
                     )
                 }
             }
@@ -1440,13 +1459,29 @@ private fun SettingsScreen(
 
         Spacer(Modifier.height(22.dp))
 
-        SettingsSectionHeader("关于")
+        SettingsSectionHeader(s.secLanguage)
+        Spacer(Modifier.height(8.dp))
+        SettingsCard {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppLanguage.entries.forEach { langOption ->
+                    FilterChip(
+                        selected = language == langOption,
+                        onClick = { onLanguageChange(langOption) },
+                        label = { Text(s.languageLabel(langOption)) },
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+
+        SettingsSectionHeader(s.secAbout)
         Spacer(Modifier.height(8.dp))
         SettingsCard {
             Text("TapSay $version", style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "手机作为电脑的无线麦克风：音频经 AES-256-GCM 加密后推给同一 Wi-Fi 下的电脑。",
+                s.aboutDesc,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1614,6 +1649,7 @@ private fun ManualPairingDialog(
     onDismiss: () -> Unit,
     onConfirm: (host: String, port: String, key: String) -> String?,
 ) {
+    val s = LocalStrings.current
     var host by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
@@ -1621,14 +1657,14 @@ private fun ManualPairingDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("手动输入地址") },
+        title = { Text(s.manualDialogTitle) },
         text = {
             Column {
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    label = { Text("电脑 IP 地址") },
-                    placeholder = { Text("例如 192.168.1.10") },
+                    label = { Text(s.pcIpLabel) },
+                    placeholder = { Text(s.pcIpPlaceholder) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1636,7 +1672,7 @@ private fun ManualPairingDialog(
                 OutlinedTextField(
                     value = port,
                     onValueChange = { value -> port = value.filter { it.isDigit() } },
-                    label = { Text("端口") },
+                    label = { Text(s.portLabel) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
@@ -1645,13 +1681,13 @@ private fun ManualPairingDialog(
                 OutlinedTextField(
                     value = key,
                     onValueChange = { key = it },
-                    label = { Text("配对密钥（base64url）") },
+                    label = { Text(s.keyLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "地址、端口和密钥可在电脑端 TapSay 的「手机麦克风」设置里找到。",
+                    text = s.manualHint,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1678,12 +1714,12 @@ private fun ManualPairingDialog(
                     }
                 },
             ) {
-                Text("连接")
+                Text(s.connect)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(s.cancel)
             }
         },
     )

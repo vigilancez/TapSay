@@ -139,7 +139,7 @@
               </details>
               <div class="guide">
                 <span>还没有 API Key？</span>
-                <button type="button" class="linkbtn" data-url="https://my.feishu.cn/wiki/V4vLw2UfDiWcATkK2dyckhvynzc">隔壁家sayit教程</button>
+                <button type="button" class="linkbtn" data-url="https://github.com/vigilancez/TapSay/blob/main/docs/setup-guide.md#1-豆包流式语音识别火山引擎">配置教程</button>
                 <span class="sep">·</span>
                 <button type="button" class="linkbtn" data-url="https://console.volcengine.com/speech/new/overview">打开火山引擎控制台</button>
               </div>
@@ -194,7 +194,7 @@
               </details>
               <div class="guide">
                 <span>还没有 API Key？</span>
-                <button type="button" class="linkbtn" data-url="https://my.feishu.cn/wiki/V4vLw2UfDiWcATkK2dyckhvynzc">隔壁家sayit教程</button>
+                <button type="button" class="linkbtn" data-url="https://github.com/vigilancez/TapSay/blob/main/docs/setup-guide.md#2-千问-qwen-asr阿里云百炼">配置教程</button>
                 <span class="sep">·</span>
                 <button type="button" class="linkbtn" data-url="https://bailian.console.aliyun.com/">打开阿里云百炼控制台</button>
               </div>
@@ -227,6 +227,15 @@
               </div>
               <p class="help">这个协议是整段上传：录音时悬浮条显示「录音中」，松手后才变成「识别中…」，没有实时字幕。</p>
             </div>
+
+            <div class="card">
+              <div class="row between">
+                <div class="inline">
+                  <button type="button" class="ghost" id="btnTestAsr">测试连接</button>
+                  <span class="help" id="asrTestResult" style="margin: 0">验证当前识别服务的网络与 API Key 是否可用（发送 0.3 秒静音握手）</span>
+                </div>
+              </div>
+            </div>
           </section>
 
           <!-- ---------------------------------------------------------- recording -->
@@ -257,6 +266,11 @@
               <h3>麦克风</h3>
               <label>输入设备</label>
               <select id="micSelect"></select>
+              <div class="mic-test-row">
+                <button type="button" class="ghost sm" id="btnMicTest">测试麦克风</button>
+                <div class="mic-meter" aria-label="麦克风音量"><div class="mic-meter-fill" id="micMeterFill"></div></div>
+                <span class="help" id="micTestHint" style="margin: 0">点击后说话，观察绿色音量条是否跳动</span>
+              </div>
               <p class="help">留空使用系统默认麦克风。手机当麦克风在「手机麦克风」页单独开关。</p>
             </div>
           </section>
@@ -516,6 +530,16 @@
           <!-- ---------------------------------------------------------- general -->
           <section class="pane" id="pane-general">
             <div class="card">
+              <h3>界面语言</h3>
+              <div class="seg" id="langChips">
+                <button type="button" data-lang="system">跟随系统</button>
+                <button type="button" data-lang="zh">简体中文</button>
+                <button type="button" data-lang="en">English</button>
+              </div>
+              <p class="help">默认跟随 Windows 显示语言（中文系统显示简体中文，其他系统显示英文），切换后立即生效。</p>
+            </div>
+
+            <div class="card">
               <h3>运行权限</h3>
               <div class="kv">
                 <span>当前权限</span>
@@ -583,7 +607,15 @@
           <!-- ------------------------------------------------------------ about -->
           <section class="pane" id="pane-about">
             <div class="card">
-              <div class="kv"><span>版本</span><b id="verText">—</b></div>
+              <div class="kv">
+                <span>版本</span>
+                <div class="inline">
+                  <b id="verText">—</b>
+                  <button type="button" class="ghost sm" id="btnCheckUpdate">检查更新</button>
+                  <button type="button" class="linkbtn" id="btnUpdateLink" hidden></button>
+                </div>
+              </div>
+              <p class="help" id="updateStatus" hidden></p>
               <div class="kv"><span>数据目录</span><code class="block" id="dataDir">—</code></div>
             </div>
 
@@ -594,7 +626,7 @@
                 <li>轻点触发键锁定录音，再按一次结束并上屏。</li>
                 <li>录音中按 Esc 取消，不输出任何文字。</li>
                 <li>手机和电脑同时触发时，先开始的优先，另一方会被忽略。</li>
-                <li>上屏采用模拟键盘输入（SendInput + Unicode），不经剪贴板与输入法，换行会自动去掉。</li>
+                <li>默认采用隐身剪贴板粘贴（不进 Win+V 历史、粘贴后自动恢复原文本，兼容 RDP 远程桌面），也可在「文本处理」切换为纯模拟键盘（SendInput）模式。</li>
               </ul>
             </div>
 
@@ -611,6 +643,7 @@
         </footer>
       </main>
     </div>
+    <script src="i18n.js"></script>
     <script src="settings.js"></script>
   </body>
 </html>
