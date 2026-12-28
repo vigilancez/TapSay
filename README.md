@@ -52,8 +52,6 @@ Get the latest binaries from [GitHub Releases](https://github.com/vigilancez/Tap
 Built natively with **Rust + Tauri v2** (Windows) and **Kotlin + Jetpack Compose** (Android).
 
 - Setup guide (API keys & local models): [docs/setup-guide.md](docs/setup-guide.md)
-- Architecture & design notes: [tapsay_design.md](tapsay_design.md)
-- Companion protocol: [docs/protocol.md](docs/protocol.md)
 - License: [MIT](LICENSE)
 
 ---

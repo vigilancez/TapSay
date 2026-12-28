@@ -52,8 +52,6 @@
 Windows 端基于 **Rust + Tauri v2** 原生构建，Android 端基于 **Kotlin + Jetpack Compose** 构建。
 
 - 识别服务与 AI 整理配置教程：[docs/setup-guide.md](docs/setup-guide.md)
-- 架构与设计文档：[tapsay_design.md](tapsay_design.md)
-- 手机通信协议：[docs/protocol.md](docs/protocol.md)
 - 开源协议：[MIT License](LICENSE)
 
 ---

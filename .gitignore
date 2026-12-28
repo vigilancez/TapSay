@@ -28,3 +28,10 @@ build-out/
 # 安卓发布签名（绝对不要提交）
 android/keystore/
 android/keystore.properties
+
+# 本地保留的设计与内部文档（不推送到 GitHub）
+tapsay_design.md
+docs/protocol.md
+docs/android.md
+docs/hardware-mic-draft.md
+AGENTS.md
