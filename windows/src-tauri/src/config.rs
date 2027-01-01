@@ -602,7 +602,7 @@ impl Default for Config {
             trigger_mode: "hold".into(),
             tap_threshold_ms: 300,
             remove_trailing_period: false,
-            punctuation_to_space: true,
+            punctuation_to_space: false,
             output_mode: "clipboard".into(),
             clipboard_restore_delay_ms: 200,
             richedit_direct_insert: true,
@@ -613,7 +613,7 @@ impl Default for Config {
             mic_device: String::new(),
             history_limit: 500,
             history_retention_days: 30,
-            lan_enabled: true,
+            lan_enabled: false,
             lan_port: 47654,
             lan_host: String::new(),
             bt_enabled: false,
@@ -694,11 +694,21 @@ fn config_path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Self {
-        let mut cfg = match std::fs::read_to_string(config_path()) {
+        let path = config_path();
+        let mut cfg = match std::fs::read_to_string(&path) {
             // Editors on Windows like to prepend a BOM; serde_json chokes on it.
             Ok(s) => match serde_json::from_str::<Config>(s.trim_start_matches('\u{feff}')) {
                 Ok(cfg) => cfg,
                 Err(e) => {
+                    let backup = path.with_extension("json.corrupt.bak");
+                    if let Err(be) = std::fs::copy(&path, &backup) {
+                        log::warn(&format!("could not back up corrupt config: {be}"));
+                    } else {
+                        log::warn(&format!(
+                            "backed up corrupt config.json to {}",
+                            backup.display()
+                        ));
+                    }
                     log::warn(&format!("config parse failed, using defaults: {e}"));
                     Config::default()
                 }

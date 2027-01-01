@@ -2,6 +2,37 @@
 
 All notable changes to **TapSay** are documented in this file.
 
+## [2.0.1] - 2027-01-02
+
+### Added
+- **Unsaved Changes Protection & `Ctrl+S`**: Settings window now supports `Ctrl+S` quick save and displays a dark/light-themed 3-way confirmation dialog (**Save & Close / Discard / Cancel**) when closing with unsaved changes (`×` or `Alt+F4`).
+- **Corrupt Config Auto-Backup**: If `config.json` fails to parse on startup, TapSay automatically preserves a copy as `config.json.corrupt.bak` before falling back to defaults so API keys are never overwritten.
+
+### Changed
+- **Safer Fresh-Install Defaults**: New installations (with no existing `config.json`) now keep natural punctuation (`punctuation_to_space = false`) and keep LAN Phone Mic disabled until enabled (`lan_enabled = false`, avoiding first-launch Windows Firewall popups). Existing user configs are untouched.
+- **Security & Hardening**: Enabled strict local CSP in `tauri.conf.json`, redacted proxy credentials (`user:pass@` → `***@`) in proxy error logs, removed obsolete legacy WebView overlay files, and refreshed README & website screenshots (`docs/desktop.png`).
+
+### Fixed
+- Fixed an issue where typing errors (`sent == 0` or partial rejection) left the error floating capsule visible on screen indefinitely without auto-hiding.
+- Fixed a race condition where stale ASR errors could interrupt a newer recording session or tear down audio capture handles synchronously on the async executor thread.
+- Fixed missing dirty-state tracking when switching the Output Mode slider (`Clipboard Paste` / `SendInput`) and completed English localization across dynamic settings labels, window titles, and native Win32 file dialogs.
+
+---
+
+## [2.0.0] - 2027-01-01
+
+### Added
+- **Five ASR Backends**: Unified flat selector for **Doubao** (Seed-ASR 2.0 `bigmodel_async` / `bigmodel_nostream`, dual-pass refinement `enable_nonstream`, `enable_ddc`), **Qwen** (`Qwen 3.1 Voice Message` / `Qwen 4 Streaming` / `Qwen 3.1 Streaming` across all 6 DashScope regions, optional Workspace ID, `vad_model`, `max_sentence_silence`, `keep_dialect`, `disfluency_removal`, `intermediate_result`), **Gemini Live** (`gemini-transcribe-live-1`, `VERBATIM` / `SMART`), **Deepgram** (`Nova-3` multilingual / `Nova-2`, `smart_format`), and **OpenAI-Compatible** (one-click presets for Groq Fast, OpenAI, and Local Server). Custom hotwords are automatically forwarded across all 5 backends.
+- **Dynamic Island Adaptive Floating Capsule**: Rebuilt the native Win32/GDI+ layered overlay as a compact pill (`170–480 × 46 px`) that expands smoothly with live captions, featuring a 5-bar logarithmic dBFS waveform, smooth tail-scrolling with left-edge fade, AI purple sparkle badge, and zero resident Chromium.
+- **Smart Stealth Clipboard Restore (Text + Screenshots + Files)**: Clipboard Paste mode now backs up and restores plain text (`CF_UNICODETEXT`), screenshots (`PNG` / `CF_DIB` / `CF_DIBV5`, up to 64 MB), and Explorer copied/cut file paths (`CF_HDROP` + `Preferred DropEffect`) while suppressing Win+V history and cloud sync.
+- **Decoupled 3-Way Trigger Modes & Peripherals-Only Mode**: Keyboard Primary, Dedicated AI Key, and TapSay Deck Hardware Keys each independently support **Hold to Talk** (default, ignores `<250 ms` accidental bumps), **Click to Toggle**, and **Hybrid**. Added toggles to disable keyboard trigger keys for zero-hotkey peripherals-only operation, plus AI **Merge into Primary Key** mode.
+- **Global Network Proxy (`HTTP` & `SOCKS5`)**: Dedicated **Network** tab with full WebSocket + HTTP proxy support (including an in-process loopback bridge for SOCKS5 over `reqwest`), credential authentication, one-click proxy testing, and automatic loopback (`127.0.0.1` / `localhost` / `[::1]`) bypass.
+- **Lazy Cloud Connect, Mid-Pause Keepalive & 30s Silence Auto-Stop**: Delays opening cloud sessions until voice is detected (zero billing & zero `45000081` idle timeouts before speaking), sends lightweight 200 ms keepalives every 5 s during mid-utterance pauses, and cleanly finishes or cancels after 30 s of continuous silence.
+- **TapSay Deck USB HID Support**: Native zero-crate Win32 `hid.dll` / `setupapi.dll` driver with live visual callout stage, 6-slot customizable knob/key mapping, and status-synced RGB ring control.
+- **Settings Polish**: Bottom-left SVG Moon/Sun theme toggle, real-time history auto-refresh with live item counter (default retention raised to 500 items / 30 days), studio vertical logarithmic dBFS mic VU meter with peak hold, and Official Website & GitHub quick links in About.
+
+---
+
 ## [1.3.0] - 2026-12-27
 
 ### Added

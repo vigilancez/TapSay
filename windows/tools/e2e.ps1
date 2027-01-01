@@ -1,4 +1,4 @@
-# End-to-end smoke test for the dictation chain (debug build only).
+﻿# End-to-end smoke test for the dictation chain (debug build only).
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows\tools\e2e.ps1 [-Shots]
 #
@@ -126,6 +126,7 @@ $config = [ordered]@{
         openai   = [ordered]@{ base_url = "http://localhost:8123/v1"; api_key = ""; model = "whisper-1"; language = "zh" }
     }
     hotkey_vk              = 165          # Right Alt
+    trigger_mode           = "hybrid"
     tap_threshold_ms       = 300
     remove_trailing_period = $false
     hotwords               = @("豆包")

@@ -85,8 +85,30 @@ pub fn resolve_proxy_url(proxy_type: &str, raw: &str) -> String {
     }
 }
 
+/// Masks embedded credentials (`user:pass@`) before surfacing a proxy URL in logs or UI errors.
+pub fn redact_proxy_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let (scheme, rest) = match trimmed.split_once("://") {
+        Some((s, r)) => (Some(s), r),
+        None => (None, trimmed),
+    };
+    let (authority, suffix) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    let safe_auth = match authority.rsplit_once('@') {
+        Some((_, host_port)) => format!("***@{host_port}"),
+        None => authority.to_string(),
+    };
+    match scheme {
+        Some(s) => format!("{s}://{safe_auth}{suffix}"),
+        None => format!("{safe_auth}{suffix}"),
+    }
+}
+
 fn parse_proxy(raw: &str) -> anyhow::Result<ParsedProxy> {
     let trimmed = raw.trim();
+    let safe = redact_proxy_url(trimmed);
     anyhow::ensure!(!trimmed.is_empty(), "代理地址为空");
     let (scheme, rest) = if let Some(r) = trimmed.strip_prefix("http://") {
         (ProxyScheme::Http, r)
@@ -97,7 +119,7 @@ fn parse_proxy(raw: &str) -> anyhow::Result<ParsedProxy> {
     } else if let Some(r) = trimmed.strip_prefix("socks5h://") {
         (ProxyScheme::Socks5, r)
     } else if trimmed.contains("://") {
-        anyhow::bail!("不支持的代理协议（仅支持 HTTP 或 SOCKS5）：{trimmed}");
+        anyhow::bail!("不支持的代理协议（仅支持 HTTP 或 SOCKS5）：{safe}");
     } else {
         (ProxyScheme::Http, trimmed)
     };
@@ -114,15 +136,15 @@ fn parse_proxy(raw: &str) -> anyhow::Result<ParsedProxy> {
     let (host, port_str) = if host_port.starts_with('[') {
         let end = host_port
             .find(']')
-            .ok_or_else(|| anyhow::anyhow!("代理地址格式错误：{trimmed}"))?;
+            .ok_or_else(|| anyhow::anyhow!("代理地址格式错误：{safe}"))?;
         let h = &host_port[1..end];
         let p = host_port[end + 1..]
             .strip_prefix(':')
-            .ok_or_else(|| anyhow::anyhow!("代理地址缺少端口：{trimmed}"))?;
+            .ok_or_else(|| anyhow::anyhow!("代理地址缺少端口：{safe}"))?;
         (h.to_string(), p)
     } else {
         let (h, p) = host_port.rsplit_once(':').ok_or_else(|| {
-            anyhow::anyhow!("代理地址缺少端口（例如 127.0.0.1:7890）：{trimmed}")
+            anyhow::anyhow!("代理地址缺少端口（例如 127.0.0.1:7890）：{safe}")
         })?;
         (h.to_string(), p)
     };
@@ -586,6 +608,23 @@ mod tests {
     fn rejects_missing_port_or_unknown_scheme() {
         assert!(parse_proxy("http://127.0.0.1").is_err());
         assert!(parse_proxy("ftp://127.0.0.1:21").is_err());
+    }
+
+    #[test]
+    fn redacts_proxy_credentials_in_errors() {
+        assert_eq!(
+            redact_proxy_url("socks5://alice:s3cr3t@127.0.0.1:1080"),
+            "socks5://***@127.0.0.1:1080"
+        );
+        assert_eq!(
+            redact_proxy_url("http://127.0.0.1:7890"),
+            "http://127.0.0.1:7890"
+        );
+        let err = parse_proxy("http://alice:s3cr3t@127.0.0.1")
+            .unwrap_err()
+            .to_string();
+        assert!(!err.contains("s3cr3t"));
+        assert!(err.contains("***@127.0.0.1"));
     }
 
     #[tokio::test]

@@ -1067,6 +1067,19 @@
         </footer>
       </main>
     </div>
+
+    <div class="modal-backdrop" id="unsavedModal" role="dialog" aria-modal="true" aria-labelledby="unsavedModalTitle" hidden>
+      <div class="modal-card">
+        <h3 id="unsavedModalTitle">有未保存的更改</h3>
+        <p class="help" id="unsavedModalDesc">你修改了设置但尚未保存，关闭窗口前是否保存本次修改？</p>
+        <div class="modal-actions">
+          <button type="button" class="ghost" id="btnUnsavedCancel">取消</button>
+          <button type="button" class="ghost danger" id="btnUnsavedDiscard">放弃更改</button>
+          <button type="button" class="primary" id="btnUnsavedSave">保存并关闭</button>
+        </div>
+      </div>
+    </div>
+
     <script src="i18n.js"></script>
     <script src="settings.js"></script>
   </body>

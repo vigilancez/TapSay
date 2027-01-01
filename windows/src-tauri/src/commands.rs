@@ -398,6 +398,13 @@ pub fn set_language(
     };
     log::info(&format!("language set to {normalized} (en={is_en})"));
     crate::refresh_tray(&app, is_en);
+    if let Some(w) = app.get_webview_window(crate::settings_window::LABEL) {
+        let _ = w.set_title(if is_en {
+            "TapSay Settings"
+        } else {
+            "TapSay 设置"
+        });
+    }
     snapshot(&shared)
 }
 
@@ -478,9 +485,10 @@ pub async fn export_backup(
         return Err("请至少勾选一项要导出的数据".into());
     }
     let shared = state.inner().clone();
+    let is_en = shared.cfg.lock().unwrap().is_english();
     let owner = settings_hwnd_raw(&app);
     let path_opt = tokio::task::spawn_blocking(move || {
-        backup::pick_save_path(owner as windows_sys::Win32::Foundation::HWND)
+        backup::pick_save_path(owner as windows_sys::Win32::Foundation::HWND, is_en)
     })
     .await
     .map_err(|e| format!("打开保存对话框失败：{e}"))?;
@@ -505,10 +513,12 @@ pub async fn export_backup(
 #[tauri::command]
 pub async fn pick_backup_for_import(
     app: tauri::AppHandle,
+    state: SharedState<'_>,
 ) -> Result<serde_json::Value, String> {
+    let is_en = state.inner().cfg.lock().unwrap().is_english();
     let owner = settings_hwnd_raw(&app);
     let path_opt = tokio::task::spawn_blocking(move || {
-        backup::pick_open_path(owner as windows_sys::Win32::Foundation::HWND)
+        backup::pick_open_path(owner as windows_sys::Win32::Foundation::HWND, is_en)
     })
     .await
     .map_err(|e| format!("打开文件对话框失败：{e}"))?;
@@ -606,9 +616,17 @@ pub fn apply_backup(
     }
     {
         let cfg = shared.cfg.lock().unwrap();
+        let is_en = cfg.is_english();
         hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(cfg.active_hotkey_vk()));
         hotkey::set_rdp_compat(cfg.rdp_hotkey_compat);
-        crate::refresh_tray(&app, cfg.is_english());
+        crate::refresh_tray(&app, is_en);
+        if let Some(w) = app.get_webview_window(crate::settings_window::LABEL) {
+            let _ = w.set_title(if is_en {
+                "TapSay Settings"
+            } else {
+                "TapSay 设置"
+            });
+        }
     }
     if theme_changed {
         crate::theme::apply(&app);
@@ -875,10 +893,14 @@ pub fn test_hw_led() {
 }
 
 #[tauri::command]
-pub async fn pick_hw_app(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+pub async fn pick_hw_app(
+    window: tauri::WebviewWindow,
+    state: SharedState<'_>,
+) -> Result<Option<String>, String> {
+    let is_en = state.inner().cfg.lock().unwrap().is_english();
     let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
     let path = tokio::task::spawn_blocking(move || {
-        backup::pick_app_path(hwnd as windows_sys::Win32::Foundation::HWND)
+        backup::pick_app_path(hwnd as windows_sys::Win32::Foundation::HWND, is_en)
     })
     .await
     .map_err(|e| format!("打开文件选择器失败：{e}"))?;

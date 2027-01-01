@@ -25,10 +25,16 @@ pub fn open(app: &AppHandle) {
         Color(27, 27, 27, 255) // #1b1b1b
     };
 
+    let is_en = app
+        .try_state::<std::sync::Arc<crate::state::Shared>>()
+        .map(|s| s.cfg.lock().unwrap().is_english())
+        .unwrap_or(false);
+    let win_title = if is_en { "TapSay Settings" } else { "TapSay 设置" };
+
     // Undecorated: the page draws its own title bar (bigger logo, 42px tall). The window
-    // keeps its title and app icon so the taskbar shows "TapSay 设置" with the real icon.
+    // keeps its title and app icon so the taskbar shows the localized title with the real icon.
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("TapSay 设置")
+        .title(win_title)
         .inner_size(1060.0, 780.0)
         .min_inner_size(900.0, 620.0)
         .decorations(false)

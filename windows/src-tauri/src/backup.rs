@@ -251,12 +251,17 @@ fn wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn json_filter_wide() -> Vec<u16> {
-    let mut v: Vec<u16> = "TapSay 备份文件 (*.json)".encode_utf16().collect();
+fn json_filter_wide(is_en: bool) -> Vec<u16> {
+    let (label_json, label_all) = if is_en {
+        ("TapSay Backup (*.json)", "All Files (*.*)")
+    } else {
+        ("TapSay 备份文件 (*.json)", "所有文件 (*.*)")
+    };
+    let mut v: Vec<u16> = label_json.encode_utf16().collect();
     v.push(0);
     v.extend("*.json".encode_utf16());
     v.push(0);
-    v.extend("所有文件 (*.*)".encode_utf16());
+    v.extend(label_all.encode_utf16());
     v.push(0);
     v.extend("*.*".encode_utf16());
     v.push(0);
@@ -265,7 +270,7 @@ fn json_filter_wide() -> Vec<u16> {
 }
 
 /// Opens a native Win32 Save File dialog. Blocking; call off the async executor.
-pub fn pick_save_path(owner: HWND) -> Option<PathBuf> {
+pub fn pick_save_path(owner: HWND, is_en: bool) -> Option<PathBuf> {
     let default_name = format!(
         "TapSay-backup-{}.json",
         chrono::Local::now().format("%Y%m%d-%H%M%S")
@@ -275,8 +280,12 @@ pub fn pick_save_path(owner: HWND) -> Option<PathBuf> {
     let copy_len = init.len().min(buf.len() - 1);
     buf[..copy_len].copy_from_slice(&init[..copy_len]);
 
-    let filter = json_filter_wide();
-    let title = wide_null("导出 TapSay 备份");
+    let filter = json_filter_wide(is_en);
+    let title = wide_null(if is_en {
+        "Export TapSay Backup"
+    } else {
+        "导出 TapSay 备份"
+    });
     let def_ext = wide_null("json");
 
     unsafe {
@@ -304,10 +313,14 @@ pub fn pick_save_path(owner: HWND) -> Option<PathBuf> {
 }
 
 /// Opens a native Win32 Open File dialog. Blocking; call off the async executor.
-pub fn pick_open_path(owner: HWND) -> Option<PathBuf> {
+pub fn pick_open_path(owner: HWND, is_en: bool) -> Option<PathBuf> {
     let mut buf = vec![0u16; 4096];
-    let filter = json_filter_wide();
-    let title = wide_null("选择 TapSay 备份文件");
+    let filter = json_filter_wide(is_en);
+    let title = wide_null(if is_en {
+        "Select TapSay Backup File"
+    } else {
+        "选择 TapSay 备份文件"
+    });
 
     unsafe {
         let mut ofn: OPENFILENAMEW = std::mem::zeroed();
@@ -335,18 +348,31 @@ pub fn pick_open_path(owner: HWND) -> Option<PathBuf> {
 }
 
 /// Opens a native Win32 Open File dialog to pick any application (.exe / .lnk / .bat / all files).
-pub fn pick_app_path(owner: HWND) -> Option<PathBuf> {
+pub fn pick_app_path(owner: HWND, is_en: bool) -> Option<PathBuf> {
     let mut buf = vec![0u16; 4096];
-    let mut filter: Vec<u16> = "应用程序 (*.exe;*.lnk;*.bat;*.cmd)".encode_utf16().collect();
+    let (label_app, label_all, title_str) = if is_en {
+        (
+            "Applications (*.exe;*.lnk;*.bat;*.cmd)",
+            "All Files (*.*)",
+            "Select Application or File to Launch",
+        )
+    } else {
+        (
+            "应用程序 (*.exe;*.lnk;*.bat;*.cmd)",
+            "所有文件 (*.*)",
+            "选择要启动的软件或文件",
+        )
+    };
+    let mut filter: Vec<u16> = label_app.encode_utf16().collect();
     filter.push(0);
     filter.extend("*.exe;*.lnk;*.bat;*.cmd".encode_utf16());
     filter.push(0);
-    filter.extend("所有文件 (*.*)".encode_utf16());
+    filter.extend(label_all.encode_utf16());
     filter.push(0);
     filter.extend("*.*".encode_utf16());
     filter.push(0);
     filter.push(0);
-    let title = wide_null("选择要启动的软件或文件");
+    let title = wide_null(title_str);
 
     unsafe {
         let mut ofn: OPENFILENAMEW = std::mem::zeroed();

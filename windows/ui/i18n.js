@@ -22,6 +22,11 @@
     "切换主题": "Toggle theme",
     "显示明文": "Show secret",
     "隐藏明文": "Hide secret",
+    "隐藏": "Hide",
+    "有未保存的更改": "Unsaved Changes",
+    "你修改了设置但尚未保存，关闭窗口前是否保存本次修改？": "You have unsaved changes. Save them before closing?",
+    "放弃更改": "Discard",
+    "保存并关闭": "Save & Close",
 
     // Sidebar nav
     "识别历史": "History",

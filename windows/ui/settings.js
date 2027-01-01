@@ -92,10 +92,60 @@ const invoke = (cmd, args) => api.core.invoke(cmd, args);
 // The window is undecorated; these buttons and the drag region replace the native caption.
 const appWindow = api.window && api.window.getCurrentWindow ? api.window.getCurrentWindow() : null;
 
+let state = null;
+let dirty = false;
+let saving = false;
+let forceClosing = false;
+
+function updateSaveButton() {
+  const btn = $("btnSave");
+  if (!btn) return;
+  if (saving) {
+    btn.textContent = T("保存中…", "Saving…");
+  } else if (dirty) {
+    btn.textContent = T("保存 *", "Save *");
+  } else {
+    btn.textContent = T("保存", "Save");
+  }
+}
+
+function showUnsavedModal() {
+  const modal = $("unsavedModal");
+  if (!modal) return;
+  modal.hidden = false;
+  $("btnUnsavedSave")?.focus();
+}
+
+function hideUnsavedModal() {
+  const modal = $("unsavedModal");
+  if (modal) modal.hidden = true;
+}
+
+function requestWindowClose() {
+  if (!appWindow) return;
+  if (dirty && !forceClosing) {
+    showUnsavedModal();
+    return;
+  }
+  forceClosing = true;
+  appWindow.close().catch(() => {});
+}
+
 if (appWindow) {
   $("winMin").addEventListener("click", () => appWindow.minimize().catch(() => {}));
   $("winMax").addEventListener("click", () => appWindow.toggleMaximize().catch(() => {}));
-  $("winClose").addEventListener("click", () => appWindow.close().catch(() => {}));
+  $("winClose").addEventListener("click", () => requestWindowClose());
+
+  if (appWindow.onCloseRequested) {
+    appWindow
+      .onCloseRequested((event) => {
+        if (dirty && !forceClosing) {
+          event.preventDefault();
+          showUnsavedModal();
+        }
+      })
+      .catch(() => {});
+  }
 
   // Edge grips: the undecorated window does not resize by itself on Windows.
   document.querySelectorAll(".rz").forEach((handle) => {
@@ -109,9 +159,27 @@ if (appWindow) {
   document.querySelector(".titlebar").style.display = "none";
 }
 
-let state = null;
-let dirty = false;
-let saving = false;
+$("btnUnsavedCancel")?.addEventListener("click", hideUnsavedModal);
+$("unsavedModal")?.addEventListener("click", (event) => {
+  if (event.target === $("unsavedModal")) hideUnsavedModal();
+});
+$("btnUnsavedDiscard")?.addEventListener("click", () => {
+  dirty = false;
+  forceClosing = true;
+  hideUnsavedModal();
+  if (appWindow) appWindow.close().catch(() => {});
+});
+$("btnUnsavedSave")?.addEventListener("click", async () => {
+  const btn = $("btnUnsavedSave");
+  if (btn) btn.disabled = true;
+  const ok = await save();
+  if (btn) btn.disabled = false;
+  hideUnsavedModal();
+  if (ok) {
+    forceClosing = true;
+    if (appWindow) appWindow.close().catch(() => {});
+  }
+});
 
 function toast(message, kind) {
   const el = $("saveStatus");
@@ -126,7 +194,7 @@ function toast(message, kind) {
 
 function markDirty() {
   dirty = true;
-  $("btnSave").textContent = "保存 *";
+  updateSaveButton();
 }
 
 // ------------------------------------------------------------------ painting
@@ -136,16 +204,16 @@ function paintLan(cfg) {
   const addresses = state.lan_addresses || [];
   const saved = cfg.lan_host || "";
   const options = [
-    `<option value="">自动${auto ? `（${auto}）` : ""}</option>`,
+    `<option value="">${T("自动", "Auto")}${auto ? T(`（${auto}）`, ` (${auto})`) : ""}</option>`,
   ].concat(
     addresses.map((a) => {
       const named = a.name.toLowerCase();
       const tag = a.kind === "tailscale" && !named.includes("tailscale")
         ? " · Tailscale"
         : a.kind === "other"
-          ? " · 其他"
+          ? T(" · 其他", " · Other")
           : "";
-      return `<option value="${a.ip}">${a.ip}（${a.name}${tag}）</option>`;
+      return `<option value="${escapeAttr(a.ip)}">${escapeHtml(a.ip)}${T(`（${a.name}${tag}）`, ` (${a.name}${tag})`)}</option>`;
     }),
   );
   const select = $("lanAddress");
@@ -159,8 +227,14 @@ function updateLanHint() {
   const value = $("lanAddress").value;
   const tailscale = value.startsWith("100.");
   $("lanAddressHint").textContent = tailscale
-    ? "手机需要登录同一个 tailnet（Tailscale）才能连上这个地址；切换后已配对的手机要重新扫码。"
-    : "手机需要和电脑在同一个 Wi-Fi；切换地址后已配对的手机需要重新扫码。保存后生效。";
+    ? T(
+        "手机需要登录同一个 tailnet（Tailscale）才能连上这个地址；切换后已配对的手机要重新扫码。",
+        "Your phone must be signed in to the same Tailscale tailnet; paired phones need to re-scan after switching."
+      )
+    : T(
+        "手机需要和电脑在同一个 Wi-Fi；切换地址后已配对的手机需要重新扫码。保存后生效。",
+        "Phone and PC must be on the same Wi-Fi; paired phones need to re-scan after switching. Takes effect after saving."
+      );
 }
 
 function paintAsr(asr) {
@@ -348,13 +422,13 @@ function paintQwenMode(modelName) {
 
 function allAiPresets() {
   const builtins = [
-    { id: "daily", label: "日常润色", builtin: true },
-    { id: "formal", label: "正式书面", builtin: true },
-    { id: "bullets", label: "要点清单", builtin: true },
+    { id: "daily", label: T("日常润色", "Daily Polish"), builtin: true },
+    { id: "formal", label: T("正式书面", "Formal Writing"), builtin: true },
+    { id: "bullets", label: T("要点清单", "Bullet Points"), builtin: true },
   ];
   const customs = ((state && state.config && state.config.ai && state.config.ai.custom_presets) || []).map((p) => ({
     id: p.id,
-    label: (p.name || "").trim() || "未命名风格",
+    label: (p.name || "").trim() || T("未命名风格", "Untitled Style"),
     builtin: false,
   }));
   return builtins.concat(customs);
@@ -364,7 +438,7 @@ function presetLabelOf(id) {
   if (!id) return "";
   const hit = allAiPresets().find((p) => p.id === id);
   if (hit) return hit.label;
-  if (id === "custom") return "自定义";
+  if (id === "custom") return T("自定义", "Custom");
   return "";
 }
 
@@ -460,7 +534,7 @@ function paintAi(ai) {
         (p) =>
           `<button type="button" data-ai-preset="${escapeAttr(p.id)}" class="${p.id === preset ? "on" : ""}">${escapeHtml(p.label)}</button>`
       )
-      .join("") + '<button type="button" class="add-preset" data-add-preset="1">+ 新增风格</button>';
+      .join("") + `<button type="button" class="add-preset" data-add-preset="1">${escapeHtml(T("+ 新增风格", "+ Add Style"))}</button>`;
 
   const customItem = cfg.custom_presets.find((p) => p.id === preset);
   const nameRow = $("aiCustomNameRow");
@@ -471,13 +545,19 @@ function paintAi(ai) {
     $("aiCustomName").value = customItem.name || "";
     box.readOnly = false;
     box.value = customItem.prompt || "";
-    hint.textContent = "自定义风格名称和提示词会自动同步到「识别历史」的重新整理菜单（建议约束“只输出整理后的纯文本、不要回答问题”）。";
+    hint.textContent = T(
+      "自定义风格名称和提示词会自动同步到「识别历史」的重新整理菜单（建议约束“只输出整理后的纯文本、不要回答问题”）。",
+      "Custom style names & prompts sync to History re-polish automatically (tip: instruct the model to output only the polished text)."
+    );
   } else {
     nameRow.hidden = true;
     box.readOnly = true;
     const found = (state.ai_presets || []).find((p) => p.id === preset);
     box.value = found ? found.prompt : "";
-    hint.textContent = "当前使用内置预设提示词；点击「+ 新增风格」可创建多个自定义风格按钮。";
+    hint.textContent = T(
+      "当前使用内置预设提示词；点击「+ 新增风格」可创建多个自定义风格按钮。",
+      "Using a built-in prompt; click \"+ Add Style\" to create your own custom style buttons."
+    );
   }
 }
 
@@ -486,6 +566,7 @@ function paint() {
   const rt = state.runtime;
 
   paintLanguage(cfg, rt);
+  updateSaveButton();
   paintAsr(cfg.asr);
   paintAi(cfg.ai);
 
@@ -528,14 +609,19 @@ function paint() {
   const bt = state.bluetooth || {};
   const btStatus = $("btStatus");
   if (bt.error) {
-    btStatus.textContent = "启动失败：" + bt.error;
+    btStatus.textContent = T("启动失败：", "Failed to start: ") + bt.error;
     btStatus.className = "help error";
   } else if (bt.active) {
-    btStatus.textContent = `蓝牙服务运行中（RFCOMM 通道 ${bt.channel}）。在手机端切到「蓝牙模式」并选择本机即可直连，无需扫码。`;
+    btStatus.textContent = T(
+      `蓝牙服务运行中（RFCOMM 通道 ${bt.channel}）。在手机端切到「蓝牙模式」并选择本机即可直连，无需扫码。`,
+      `Bluetooth service running (RFCOMM channel ${bt.channel}). Switch to Bluetooth mode on your phone and select this PC — no QR scan needed.`
+    );
     btStatus.className = "help";
   } else {
-    btStatus.textContent =
-      "未启用。适合没有 Wi-Fi 或公司内网隔离的场景：先在 Windows 蓝牙设置里与手机配对，开启并保存后在手机端切到「蓝牙模式」即可直连。";
+    btStatus.textContent = T(
+      "未启用。适合没有 Wi-Fi 或公司内网隔离的场景：先在 Windows 蓝牙设置里与手机配对，开启并保存后在手机端切到「蓝牙模式」即可直连。",
+      "Disabled. Ideal without Wi-Fi or on isolated corporate networks: pair your phone in Windows Bluetooth settings first, enable & save, then select Bluetooth mode on your phone."
+    );
     btStatus.className = "help";
   }
 
@@ -549,20 +635,31 @@ function paint() {
     qrBox.innerHTML = pairing.qr;
   } else {
     qrBox.classList.add("empty");
-    qrBox.textContent = cfg.lan_enabled ? "配对服务未启动" : "未启用";
+    qrBox.textContent = cfg.lan_enabled
+      ? T("配对服务未启动", "Pairing service stopped")
+      : T("未启用", "Disabled");
   }
   $("pairUrl").textContent = pairing.url || "—";
   const lanError = $("lanError");
   if (pairing.error) {
-    lanError.textContent = "启动失败：" + pairing.error;
+    lanError.textContent = T("启动失败：", "Failed to start: ") + pairing.error;
     lanError.className = "help error";
   } else {
-    lanError.textContent = "端口被占用时会自动顺延；修改端口或开关后点保存生效。";
+    lanError.textContent = T(
+      "端口被占用时会自动顺延；修改端口或开关后点保存生效。",
+      "Automatically increments if the port is busy; save after changing port or toggle."
+    );
     lanError.className = "help";
   }
   $("lanHost").textContent = pairing.host
-    ? `电脑局域网地址：${pairing.host}:${pairing.port}（也可通过 mDNS 自动发现）`
-    : "没有找到局域网地址，手机可能只能靠扫码里的 IP 连接。";
+    ? T(
+        `电脑局域网地址：${pairing.host}:${pairing.port}（也可通过 mDNS 自动发现）`,
+        `PC address: ${pairing.host}:${pairing.port} (also discoverable via mDNS)`
+      )
+    : T(
+        "没有找到局域网地址，手机可能只能靠扫码里的 IP 连接。",
+        "No LAN address detected; your phone may only connect via the IP inside the QR code."
+      );
 
   paintHardware();
 
@@ -837,13 +934,13 @@ function paintHotwords() {
   const words = state.config.hotwords || [];
   const box = $("hotwords");
   if (!words.length) {
-    box.innerHTML = '<span class="help">还没有热词</span>';
+    box.innerHTML = `<span class="help">${escapeHtml(T("还没有热词", "No hotwords yet"))}</span>`;
     return;
   }
   box.innerHTML = words
     .map(
       (word, index) =>
-        `<span class="chip">${escapeHtml(word)}<b data-index="${index}" title="删除">×</b></span>`
+        `<span class="chip">${escapeHtml(word)}<b data-index="${index}" title="${escapeAttr(T("删除", "Remove"))}">×</b></span>`
     )
     .join("");
 }
@@ -862,7 +959,7 @@ function paintHistory() {
   const box = $("historyList");
   if (!items.length) {
     expandedHistory.clear();
-    box.innerHTML = '<div class="empty-state">还没有识别记录</div>';
+    box.innerHTML = `<div class="empty-state">${escapeHtml(T("还没有识别记录", "No transcripts yet"))}</div>`;
     return;
   }
   const allPresets = allAiPresets();
@@ -1107,7 +1204,7 @@ document.querySelectorAll(".secret .reveal").forEach((btn) => {
     const show = input.type === "password";
     input.type = show ? "text" : "password";
     btn.classList.toggle("on", show);
-    btn.title = show ? "隐藏" : "显示明文";
+    btn.title = show ? T("隐藏明文", "Hide secret") : T("显示明文", "Show secret");
     btn.setAttribute("aria-label", btn.title);
   });
 });
@@ -1192,7 +1289,7 @@ onInput("clipboardRestoreDelay", (v) => {
 });
 
 function paintClipboardRestoreValue(ms) {
-  $("clipboardRestoreValue").textContent = ms <= 0 ? "不恢复" : ms + " ms";
+  $("clipboardRestoreValue").textContent = ms <= 0 ? T("不恢复", "Off") : ms + " ms";
 }
 
 function paintOutputMode(mode) {
@@ -1214,8 +1311,11 @@ function paintOutputMode(mode) {
 document.querySelectorAll("#outputModeSlider button").forEach((btn) => {
   btn.addEventListener("click", () => {
     const mode = btn.dataset.mode === "sendinput" ? "sendinput" : "clipboard";
-    state.config.output_mode = mode;
-    paintOutputMode(mode);
+    if (state.config.output_mode !== mode) {
+      state.config.output_mode = mode;
+      paintOutputMode(mode);
+      markDirty();
+    }
   });
 });
 
@@ -1241,7 +1341,7 @@ async function refreshPreview() {
   const raw = $("previewIn") ? $("previewIn").value : "";
   if (!raw) {
     out.classList.add("empty");
-    out.textContent = "输入一句话，这里显示最终会打出的文字";
+    out.textContent = T("输入一句话，这里显示最终会打出的文字", "Processed output will appear here");
     return;
   }
   try {
@@ -1251,10 +1351,10 @@ async function refreshPreview() {
       removeTrailingPeriod: $("removePeriod").checked,
     });
     out.classList.remove("empty");
-    out.textContent = result === "" ? "（空字符串）" : result;
+    out.textContent = result === "" ? T("（空字符串）", "(empty)") : result;
   } catch (error) {
     out.classList.add("empty");
-    out.textContent = "预览失败：" + error;
+    out.textContent = T("预览失败：", "Preview failed: ") + error;
   }
 }
 
@@ -1531,27 +1631,33 @@ $("btnCheckUpdate").addEventListener("click", async () => {
   const status = $("updateStatus");
   const link = $("btnUpdateLink");
   btn.disabled = true;
-  btn.textContent = "检查中…";
+  btn.textContent = T("检查中…", "Checking…");
   status.hidden = false;
   status.className = "help";
-  status.textContent = "正在连接 GitHub Releases…";
+  status.textContent = T("正在连接 GitHub Releases…", "Contacting GitHub Releases…");
   link.hidden = true;
   try {
     const res = await invoke("check_update");
     if (res && res.has_update) {
       latestUpdateUrl = res.url || "https://github.com/vigilancez/TapSay/releases/latest";
-      status.textContent = `发现新版本 ${res.tag}（当前 v${res.current}）`;
-      link.textContent = "前往下载 →";
+      status.textContent = T(
+        `发现新版本 ${res.tag}（当前 v${res.current}）`,
+        `New version ${res.tag} available (current v${res.current})`
+      );
+      link.textContent = T("前往下载 →", "Download →");
       link.hidden = false;
     } else {
-      status.textContent = `当前已是最新版本（v${(res && res.current) || ""}）`;
+      status.textContent = T(
+        `当前已是最新版本（v${(res && res.current) || ""}）`,
+        `You are on the latest version (v${(res && res.current) || ""})`
+      );
     }
   } catch (error) {
     status.textContent = String(error);
     status.className = "help error";
   } finally {
     btn.disabled = false;
-    btn.textContent = "检查更新";
+    btn.textContent = T("检查更新", "Check for Updates");
   }
 });
 
@@ -1638,7 +1744,7 @@ onInput("aiCustomName", (v) => {
   if (!cur) return;
   cur.name = v;
   const activeBtn = $("aiPresetChips").querySelector(`button[data-ai-preset="${cur.id}"]`);
-  if (activeBtn) activeBtn.textContent = v.trim() || "未命名风格";
+  if (activeBtn) activeBtn.textContent = v.trim() || T("未命名风格", "Untitled Style");
   paintHistory();
 });
 onInput("aiPromptBox", (v) => {
@@ -1665,7 +1771,7 @@ $("aiPresetChips").addEventListener("click", (event) => {
     const id = "custom_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
     state.config.ai.custom_presets.push({
       id,
-      name: `自定义风格 ${n}`,
+      name: T(`自定义风格 ${n}`, `Custom Style ${n}`),
       prompt: "",
     });
     state.config.ai.preset = id;
@@ -1746,31 +1852,32 @@ async function stopCapture(vk) {
   if (!target) return;
   activeCaptureTarget = null;
   window.removeEventListener("keydown", onCaptureKeyDown, true);
-  $("btnHotkey").textContent = "修改";
-  $("btnAiHotkey").textContent = "修改";
+  $("btnHotkey").textContent = T("修改", "Change");
+  $("btnAiHotkey").textContent = T("修改", "Change");
   try {
     const res = await invoke("finish_hotkey_capture", { vk, target });
     if (!res || res.cancelled) {
-      toast("已取消修改", "ok");
+      toast(T("已取消修改", "Cancelled"), "ok");
       return;
     }
     if (target === "ai") {
       if (res.conflict) {
-        toast("AI 触发键不能与主触发键相同", "err");
+        toast(T("AI 触发键不能与主触发键相同", "AI trigger key cannot match primary hotkey"), "err");
         return;
       }
       if (res.vk) {
         state.config.ai.hotkey_vk = res.vk;
         state.runtime.ai_hotkey_name = res.name;
-        $("aiHotkeyName").textContent = res.name;
-        toast("AI 触发键已改为 " + res.name, "ok");
+        $("aiHotkeyName").textContent = KN(res.name);
+        toast(T("AI 触发键已改为 " + res.name, "AI hotkey set to " + KN(res.name)), "ok");
       }
     } else if (res.vk) {
       state.config.hotkey_vk = res.vk;
+      state.config.hotkey_enabled = true;
       state.runtime.hotkey_name = res.name;
-      $("hotkeyName").textContent = res.name;
-      $("hotkeyState").textContent = "触发键 " + res.name;
-      toast("触发键已改为 " + res.name, "ok");
+      $("hotkeyName").textContent = KN(res.name);
+      $("hotkeyState").textContent = T("触发键 ", "Hotkey: ") + KN(res.name);
+      toast(T("触发键已改为 " + res.name, "Hotkey set to " + KN(res.name)), "ok");
     }
   } catch (e) {
     toast(String(e), "err");
@@ -1799,13 +1906,13 @@ async function startCapture(target) {
   activeCaptureTarget = target;
   const btn = target === "ai" ? $("btnAiHotkey") : $("btnHotkey");
   btn.blur();
-  btn.textContent = "按下新键…";
+  btn.textContent = T("按下新键…", "Press a key…");
   try {
     await invoke("begin_hotkey_capture", { target });
     window.addEventListener("keydown", onCaptureKeyDown, true);
   } catch (e) {
     activeCaptureTarget = null;
-    btn.textContent = "修改";
+    btn.textContent = T("修改", "Change");
     toast(String(e), "err");
   }
 }
@@ -1816,14 +1923,14 @@ $("btnTestAi").addEventListener("click", async () => {
   const btn = $("btnTestAi");
   const out = $("aiTestResult");
   btn.disabled = true;
-  out.textContent = "正在请求模型测试…";
+  out.textContent = T("正在请求模型测试…", "Testing model connection…");
   out.className = "help";
   try {
     const res = await invoke("test_ai_polish", { ai: state.config.ai, network: state.config.network });
-    out.textContent = `连通成功（${res.ms} ms）：${res.output}`;
+    out.textContent = T(`连通成功（${res.ms} ms）：${res.output}`, `Connected (${res.ms} ms): ${res.output}`);
     out.className = "help";
   } catch (error) {
-    out.textContent = "测试失败：" + error;
+    out.textContent = T("测试失败：", "Failed: ") + error;
     out.className = "help error";
   } finally {
     btn.disabled = false;
@@ -1834,27 +1941,46 @@ $("btnHotkey").addEventListener("click", () => startCapture("primary"));
 
 $("btnSave").addEventListener("click", save);
 
+window.addEventListener("keydown", (event) => {
+  if (activeCaptureTarget || recordingHwSlot) return;
+  const modal = $("unsavedModal");
+  if (modal && !modal.hidden) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      hideUnsavedModal();
+    }
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    save();
+  }
+});
+
 async function save() {
-  if (saving) return;
+  if (saving) return false;
   saving = true;
-  $("btnSave").textContent = "保存中…";
+  updateSaveButton();
+  let ok = false;
   try {
     state = await invoke("save_config", { config: state.config });
     dirty = false;
+    ok = true;
     paint();
-    toast("已保存", "ok");
+    toast(T("已保存", "Saved"), "ok");
   } catch (error) {
     toast(String(error), "err");
   } finally {
     saving = false;
-    $("btnSave").textContent = dirty ? "保存 *" : "保存";
+    updateSaveButton();
   }
+  return ok;
 }
 
 $("btnClearHistory").addEventListener("click", async () => {
   state = await invoke("clear_history");
   paintHistory();
-  toast("历史已清空", "ok");
+  toast(T("历史已清空", "History cleared"), "ok");
 });
 
 // ------------------------------------------------------------------ backup
@@ -1874,7 +2000,7 @@ $("btnExportBackup").addEventListener("click", async () => {
     history: $("expHistory").checked,
   };
   if (!options.settings && !options.asr && !options.hotwords && !options.history) {
-    toast("请至少勾选一项要导出的数据", "err");
+    toast(T("请至少勾选一项要导出的数据", "Select at least one item to export"), "err");
     return;
   }
   const btn = $("btnExportBackup");
@@ -1882,7 +2008,7 @@ $("btnExportBackup").addEventListener("click", async () => {
   try {
     const res = await invoke("export_backup", { options });
     if (res && !res.cancelled) {
-      toast("备份已导出", "ok");
+      toast(T("备份已导出", "Backup exported"), "ok");
     }
   } catch (error) {
     toast(String(error), "err");
@@ -1901,14 +2027,21 @@ $("btnPickBackup").addEventListener("click", async () => {
     pendingImportPath = p.path;
     $("impFileName").textContent = p.file_name || p.path;
     $("impExportedAt").textContent = p.exported_at
-      ? `${p.exported_at}（v${p.app_version || "?"}）`
+      ? T(`${p.exported_at}（v${p.app_version || "?"}）`, `${p.exported_at} (v${p.app_version || "?"})`)
       : "—";
     const parts = [];
-    if (p.has_settings) parts.push("应用设置");
-    if (p.has_asr) parts.push("AI 服务与 API Key");
-    if (p.has_hotwords) parts.push(`自定义热词（${p.hotwords_count} 条）`);
-    if (p.has_history) parts.push(`识别历史（${p.history_count} 条，将合并去重）`);
-    $("impModules").textContent = parts.join("、") || "无";
+    if (p.has_settings) parts.push(T("应用设置", "App settings"));
+    if (p.has_asr) parts.push(T("AI 服务与 API Key", "ASR & AI keys"));
+    if (p.has_hotwords) parts.push(T(`自定义热词（${p.hotwords_count} 条）`, `Hotwords (${p.hotwords_count})`));
+    if (p.has_history) {
+      parts.push(
+        T(
+          `识别历史（${p.history_count} 条，将合并去重）`,
+          `History (${p.history_count}, merged & deduplicated)`
+        )
+      );
+    }
+    $("impModules").textContent = parts.join(T("、", ", ")) || T("无", "None");
     $("importPreview").hidden = false;
   } catch (error) {
     clearImportPreview();
@@ -1931,15 +2064,21 @@ $("btnConfirmImport").addEventListener("click", async () => {
     if (res && res.state) {
       state = res.state;
       dirty = false;
-      $("btnSave").textContent = "保存";
+      updateSaveButton();
       paint();
       applyTheme(state.runtime.theme);
       themeMode = state.config.theme === "light" ? "light" : "dark";
       renderThemeButton();
     }
     clearImportPreview();
-    const parts = (res && res.parts ? res.parts : []).join("、");
-    toast(parts ? `已导入：${parts}` : "导入完成", "ok");
+    const partMap = {
+      应用设置: T("应用设置", "App settings"),
+      "AI 服务与 API Key": T("AI 服务与 API Key", "ASR & AI keys"),
+      自定义热词: T("自定义热词", "Hotwords"),
+      识别历史: T("识别历史", "History"),
+    };
+    const parts = (res && res.parts ? res.parts : []).map((k) => partMap[k] || k).join(T("、", ", "));
+    toast(parts ? T(`已导入：${parts}`, `Imported: ${parts}`) : T("导入完成", "Import completed"), "ok");
   } catch (error) {
     toast(String(error), "err");
   } finally {
@@ -1990,12 +2129,13 @@ $("historyList").addEventListener("click", async (event) => {
     const preset = select ? select.value : "daily";
     const origLabel = btn.textContent;
     btn.disabled = true;
-    btn.textContent = "整理中…";
+    btn.textContent = T("整理中…", "Polishing…");
     try {
       state = await invoke("polish_history_item", { index: idx, preset });
       expandedHistory.add(idx);
       paintHistory();
-      toast("已按「" + (presetLabelOf(preset) || preset) + "」重新整理", "ok");
+      const pName = presetLabelOf(preset) || preset;
+      toast(T("已按「" + pName + "」重新整理", "Re-polished with \"" + pName + "\""), "ok");
     } catch (error) {
       btn.disabled = false;
       btn.textContent = origLabel;
@@ -2008,18 +2148,18 @@ let resetArmed = false;
 $("btnResetPair").addEventListener("click", async () => {
   if (!resetArmed) {
     resetArmed = true;
-    $("btnResetPair").textContent = "再点一次确认重置";
+    $("btnResetPair").textContent = T("再点一次确认重置", "Click again to confirm");
     setTimeout(() => {
       resetArmed = false;
-      $("btnResetPair").textContent = "重新生成配对密钥";
+      $("btnResetPair").textContent = T("重新生成配对密钥", "Reset Pairing Secret");
     }, 4000);
     return;
   }
   resetArmed = false;
-  $("btnResetPair").textContent = "重新生成配对密钥";
+  $("btnResetPair").textContent = T("重新生成配对密钥", "Reset Pairing Secret");
   state = await invoke("reset_pairing");
   paint();
-  toast("已重新生成，请用手机重新扫码", "ok");
+  toast(T("已重新生成，请用手机重新扫码", "Pairing secret reset — re-scan QR on your phone"), "ok");
 });
 
 $("adminState").addEventListener("click", () => {
@@ -2036,36 +2176,37 @@ $("btnQuit").addEventListener("click", () => invoke("quit_app"));
 
 api.event.listen("tapsay://hotkey", (event) => {
   const payload = event.payload || {};
-  $("btnHotkey").textContent = "修改";
+  $("btnHotkey").textContent = T("修改", "Change");
   if (payload.cancelled) {
-    toast("已取消修改", "ok");
+    toast(T("已取消修改", "Cancelled"), "ok");
     return;
   }
   if (payload.vk) {
     state.config.hotkey_vk = payload.vk;
+    state.config.hotkey_enabled = true;
     state.runtime.hotkey_name = payload.name;
-    $("hotkeyName").textContent = payload.name;
-    $("hotkeyState").textContent = "触发键 " + payload.name;
-    toast("触发键已改为 " + payload.name, "ok");
+    $("hotkeyName").textContent = KN(payload.name);
+    $("hotkeyState").textContent = T("触发键 ", "Hotkey: ") + KN(payload.name);
+    toast(T("触发键已改为 " + payload.name, "Hotkey set to " + KN(payload.name)), "ok");
   }
 });
 
 api.event.listen("tapsay://ai-hotkey", (event) => {
   const payload = event.payload || {};
-  $("btnAiHotkey").textContent = "修改";
+  $("btnAiHotkey").textContent = T("修改", "Change");
   if (payload.cancelled) {
-    toast("已取消修改", "ok");
+    toast(T("已取消修改", "Cancelled"), "ok");
     return;
   }
   if (payload.conflict) {
-    toast("AI 触发键不能与主触发键相同", "err");
+    toast(T("AI 触发键不能与主触发键相同", "AI trigger key cannot match primary hotkey"), "err");
     return;
   }
   if (payload.vk) {
     state.config.ai.hotkey_vk = payload.vk;
     state.runtime.ai_hotkey_name = payload.name;
-    $("aiHotkeyName").textContent = payload.name;
-    toast("AI 触发键已改为 " + payload.name, "ok");
+    $("aiHotkeyName").textContent = KN(payload.name);
+    toast(T("AI 触发键已改为 " + payload.name, "AI hotkey set to " + KN(payload.name)), "ok");
   }
 });
 
@@ -2282,7 +2423,7 @@ api.event.listen("tapsay://config-changed", async () => {
       selectTab("history");
     }
   } catch (error) {
-    toast("读取配置失败：" + error, "err");
+    toast(T("读取配置失败：", "Failed to load settings: ") + error, "err");
   } finally {
     requestAnimationFrame(() => invoke("show_settings").catch(() => {}));
   }

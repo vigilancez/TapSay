@@ -549,7 +549,12 @@ impl Engine {
                 }
                 Err(e) => {
                     log::error(&format!("microphone start failed: {e:#}"));
-                    self.flash("error", "", &format!("麦克风打不开：{e}"));
+                    let msg = if cfg.is_english() {
+                        format!("Could not open microphone: {e}")
+                    } else {
+                        format!("麦克风打不开：{e}")
+                    };
+                    self.flash("error", "", &msg);
                     return;
                 }
             }
@@ -698,7 +703,12 @@ impl Engine {
             drop(rec.asr_tx);
         }
         log::error(&format!("microphone start failed: {err}"));
-        self.flash("error", "", &format!("麦克风打不开：{err}"));
+        let msg = if self.is_en() {
+            format!("Could not open microphone: {err}")
+        } else {
+            format!("麦克风打不开：{err}")
+        };
+        self.flash("error", "", &msg);
     }
 
     fn on_asr(&mut self, sid: u64, event: AsrEvent) {
@@ -747,14 +757,29 @@ impl Engine {
             }
             AsrEvent::Final(text) => self.finish(sid, Some(text)),
             AsrEvent::Error(err) => {
-                log::error(&format!("asr error: {err}"));
-                if matches!(&self.phase, Phase::Finishing(fin) if fin.sid == sid) {
-                    // Keep whatever was already recognised rather than losing the sentence.
-                    self.finish(sid, None);
-                } else {
-                    self.phase = Phase::Idle;
-                    hotkey::CAPTURE_ESC.store(false, Ordering::SeqCst);
-                    self.flash("error", "", &err);
+                log::error(&format!("asr error (sid={sid}): {err}"));
+                match &self.phase {
+                    Phase::Finishing(fin) if fin.sid == sid => {
+                        // Keep whatever was already recognised rather than losing the sentence.
+                        self.finish(sid, None);
+                    }
+                    Phase::Recording(rec) if rec.sid == sid => {
+                        if let Phase::Recording(rec) =
+                            std::mem::replace(&mut self.phase, Phase::Idle)
+                        {
+                            hotkey::CAPTURE_ESC.store(false, Ordering::SeqCst);
+                            if let Some(capture) = rec.capture {
+                                tauri::async_runtime::spawn_blocking(move || drop(capture));
+                            }
+                            drop(rec.asr_tx);
+                        }
+                        self.flash("error", "", &err);
+                    }
+                    _ => {
+                        log::info(&format!(
+                            "ignoring stale asr error for ended session {sid}"
+                        ));
+                    }
                 }
             }
         }
@@ -910,6 +935,7 @@ impl Engine {
                     "上屏失败：目标窗口可能以更高权限运行"
                 };
                 overlay::emit_state(&app, "error", "", msg);
+                schedule_hide_delayed(tx, epoch, 2400);
                 return;
             }
             if sent < units {
@@ -919,6 +945,7 @@ impl Engine {
                     "部分文字被目标窗口拒收"
                 };
                 overlay::emit_state(&app, "error", "", msg);
+                schedule_hide_delayed(tx, epoch, 2400);
                 return;
             }
             let _ = tx.send(Msg::Typed(epoch));
@@ -1041,6 +1068,7 @@ fn record_and_type(
                 "上屏失败：目标窗口可能以更高权限运行"
             };
             overlay::emit_state(&app, "error", "", msg);
+            schedule_hide_delayed(tx, epoch, 2400);
             return;
         }
         if sent < units {
@@ -1050,9 +1078,17 @@ fn record_and_type(
                 "部分文字被目标窗口拒收"
             };
             overlay::emit_state(&app, "error", "", msg);
+            schedule_hide_delayed(tx, epoch, 2400);
             return;
         }
         let _ = tx.send(Msg::Typed(epoch));
+    });
+}
+
+fn schedule_hide_delayed(tx: UnboundedSender<Msg>, epoch: u64, delay_ms: u64) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        let _ = tx.send(Msg::HideOverlay(epoch));
     });
 }
 
