@@ -5,7 +5,7 @@
   <p>Speak directly with your PC microphone, or turn your Android phone into a wireless mic over LAN, Tailscale, or Classic Bluetooth.</p>
   <p>
     <a href="https://vigilancez.github.io/TapSay/"><strong>Website</strong></a> ·
-    <a href="https://github.com/vigilancez/TapSay/releases/latest"><strong>Download v1.3.0</strong></a> ·
+    <a href="https://github.com/vigilancez/TapSay/releases/latest"><strong>Download v2.0.0</strong></a> ·
     <a href="README.md">简体中文</a> | <strong>English</strong>
   </p>
 </div>
@@ -35,9 +35,9 @@ Get the latest binaries from [GitHub Releases](https://github.com/vigilancez/Tap
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| Windows (x64) | `TapSay-1.3.0-win64-setup.exe` | Bilingual (ZH/EN) installer with Start Menu / Desktop shortcuts |
-| Windows (x64) | `TapSay-1.3.0-win64.exe` | Single-file portable executable, zero install |
-| Android 8.0+ | `TapSayMic-1.3.0.apk` | Signed release APK for wireless mic & phone IME send |
+| Windows (x64) | `TapSay-2.0.0-win64-setup.exe` | Bilingual (ZH/EN) installer with Start Menu / Desktop shortcuts |
+| Windows (x64) | `TapSay-2.0.0-win64.exe` | Single-file portable executable, zero install |
+| Android 8.0+ | `TapSayMic-2.0.0.apk` | Signed release APK for wireless mic & phone IME send |
 
 > **Windows SmartScreen note**: TapSay is unsigned open-source software. If Windows shows *"Windows protected your PC"* on first launch, click **More info → Run anyway** (you can verify binaries against `SHA256SUMS.txt`).
 
