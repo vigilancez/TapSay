@@ -5,13 +5,15 @@ use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 
 use crate::asr::{self, AsrEvent};
+use crate::asr_deepgram;
+use crate::asr_gemini;
 use crate::asr_openai;
 use crate::asr_qwen;
 use crate::audio::{self, AudioMsg};
 use crate::autostart;
 use crate::backup::{self, ExportOptions};
 use crate::bt;
-use crate::config::{AiPolishConfig, AsrConfig, Config};
+use crate::config::{AiPolishConfig, AsrConfig, Config, NetworkConfig};
 use crate::history;
 use crate::hotkey;
 use crate::lan;
@@ -82,6 +84,7 @@ fn snapshot(shared: &Arc<Shared>) -> serde_json::Value {
         "lan_addresses": lan::candidates(),
         "lan_auto_host": lan::local_ipv4().unwrap_or_default(),
         "ai_presets": crate::ai_polish::presets_meta(),
+        "hardware": crate::hw_hid::status(shared),
     })
 }
 
@@ -97,11 +100,18 @@ pub fn save_config(state: SharedState<'_>, config: Config) -> Result<serde_json:
     cfg.ensure_secrets();
     cfg.history_limit = cfg.history_limit.clamp(20, 5000);
     if !matches!(cfg.history_retention_days, 0 | 7 | 30) {
-        cfg.history_retention_days = 7;
+        cfg.history_retention_days = 30;
     }
+    cfg.trigger_mode = cfg.trigger_mode().to_string();
     cfg.tap_threshold_ms = cfg.tap_threshold_ms.clamp(80, 2000);
     cfg.clipboard_restore_delay_ms = cfg.clipboard_restore_delay_ms.min(2000);
+    cfg.network.proxy_type = cfg.network.proxy_type().to_string();
+    cfg.ai.migrate();
+    cfg.ai.trigger_mode = cfg.ai.trigger_mode().to_string();
+    cfg.ai.press_mode = cfg.ai.press_mode().to_string();
     cfg.ai.timeout_secs = cfg.ai.timeout_secs.clamp(3, 30);
+    cfg.hardware.trigger_mode = cfg.hardware.trigger_mode().to_string();
+    cfg.hardware.led_brightness = cfg.hardware.led_brightness.min(100);
     if cfg.lan_port < 1024 {
         cfg.lan_port = 47654;
     }
@@ -118,8 +128,9 @@ pub fn save_config(state: SharedState<'_>, config: Config) -> Result<serde_json:
     cfg.autostart = autostart::is_enabled();
 
     cfg.save().map_err(|e| format!("保存配置失败：{e:#}"))?;
-    hotkey::set_hotkey(cfg.hotkey_vk);
-    hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(cfg.hotkey_vk));
+    let active_primary = cfg.active_hotkey_vk();
+    hotkey::set_hotkey(active_primary);
+    hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(active_primary));
     hotkey::set_rdp_compat(cfg.rdp_hotkey_compat);
 
     let (lan_changed, bt_changed) = {
@@ -144,6 +155,7 @@ pub fn save_config(state: SharedState<'_>, config: Config) -> Result<serde_json:
     if bt_changed {
         bt::restart(&shared);
     }
+    crate::hw_hid::refresh_led();
     log::info("settings saved");
     Ok(snapshot(&shared))
 }
@@ -237,14 +249,15 @@ pub fn finish_hotkey_capture(
     if is_ai {
         let (conflict, active_vk) = {
             let mut cfg = shared.cfg.lock().unwrap();
-            if vk == cfg.hotkey_vk {
-                (true, cfg.ai.active_hotkey_vk(cfg.hotkey_vk))
+            let active_primary = cfg.active_hotkey_vk();
+            if active_primary != 0 && vk == active_primary {
+                (true, cfg.ai.active_hotkey_vk(active_primary))
             } else {
                 cfg.ai.hotkey_vk = vk;
                 if let Err(e) = cfg.save() {
                     log::error(&format!("saving ai hotkey failed: {e:#}"));
                 }
-                (false, cfg.ai.active_hotkey_vk(cfg.hotkey_vk))
+                (false, cfg.ai.active_hotkey_vk(active_primary))
             }
         };
         if !conflict {
@@ -260,6 +273,7 @@ pub fn finish_hotkey_capture(
         let ai_active = {
             let mut cfg = shared.cfg.lock().unwrap();
             cfg.hotkey_vk = vk;
+            cfg.hotkey_enabled = true;
             if let Err(e) = cfg.save() {
                 log::error(&format!("saving hotkey failed: {e:#}"));
             }
@@ -276,9 +290,37 @@ pub fn finish_hotkey_capture(
 }
 
 #[tauri::command]
-pub async fn test_ai_polish(ai: AiPolishConfig) -> Result<serde_json::Value, String> {
-    let (output, ms) = crate::ai_polish::test_connection(&ai).await?;
+pub async fn test_ai_polish(
+    state: SharedState<'_>,
+    ai: AiPolishConfig,
+    network: Option<NetworkConfig>,
+) -> Result<serde_json::Value, String> {
+    let proxy = match network {
+        Some(n) => n.active_proxy().to_string(),
+        None => state
+            .inner()
+            .cfg
+            .lock()
+            .unwrap()
+            .network
+            .active_proxy()
+            .to_string(),
+    };
+    let (output, ms) = crate::ai_polish::test_connection(&ai, &proxy).await?;
     Ok(serde_json::json!({ "output": output, "ms": ms }))
+}
+
+#[tauri::command]
+pub async fn test_proxy(
+    proxy_url: String,
+    proxy_type: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let resolved =
+        crate::ws_proxy::resolve_proxy_url(proxy_type.as_deref().unwrap_or("http"), &proxy_url);
+    let ms = crate::ws_proxy::test_proxy(&resolved)
+        .await
+        .map_err(|e| format!("{e:#}"))?;
+    Ok(serde_json::json!({ "ms": ms }))
 }
 
 #[tauri::command]
@@ -288,14 +330,14 @@ pub async fn polish_history_item(
     preset: String,
 ) -> Result<serde_json::Value, String> {
     let shared = state.inner().clone();
-    let (mut ai_cfg, raw_text) = {
+    let (mut ai_cfg, proxy, raw_text) = {
         let cfg = shared.cfg.lock().unwrap();
         let items = shared.history.lock().unwrap();
         let Some(entry) = items.get(index) else {
             return Err("该历史记录不存在".into());
         };
         let raw = entry.raw_text.clone().unwrap_or_else(|| entry.text.clone());
-        (cfg.ai.clone(), raw)
+        (cfg.ai.clone(), cfg.network.active_proxy().to_string(), raw)
     };
     if !ai_cfg.is_configured() {
         return Err("请先在「AI 整理」页配置模型服务和 API Key".into());
@@ -310,7 +352,7 @@ pub async fn polish_history_item(
     };
     ai_cfg.preset = normalized_preset.clone();
 
-    let polished = crate::ai_polish::polish(&ai_cfg, &raw_text).await?;
+    let polished = crate::ai_polish::polish(&ai_cfg, &raw_text, &proxy).await?;
     {
         let mut items = shared.history.lock().unwrap();
         if !history::update_polished(&mut items, index, raw_text, polished, normalized_preset) {
@@ -504,7 +546,7 @@ pub fn apply_backup(
     ) = {
         let mut cfg = shared.cfg.lock().unwrap();
         let old_theme = cfg.theme.clone();
-        let old_hotkey = cfg.hotkey_vk;
+        let old_hotkey = cfg.active_hotkey_vk();
 
         if let Some(settings) = &file.settings {
             settings.apply_to(&mut cfg);
@@ -517,7 +559,12 @@ pub fn apply_backup(
         }
         if let Some(ai) = file.ai.clone() {
             cfg.ai = ai;
+            cfg.ai.migrate();
+            cfg.network.proxy_type = cfg.network.proxy_type().to_string();
+            cfg.ai.trigger_mode = cfg.ai.trigger_mode().to_string();
+            cfg.ai.press_mode = cfg.ai.press_mode().to_string();
             cfg.ai.timeout_secs = cfg.ai.timeout_secs.clamp(3, 30);
+            cfg.hardware.trigger_mode = cfg.hardware.trigger_mode().to_string();
             if !imported_parts.contains(&"AI 服务与 API Key") {
                 imported_parts.push("AI 服务与 API Key");
             }
@@ -533,11 +580,12 @@ pub fn apply_backup(
         cfg.save().map_err(|e| format!("保存导入配置失败：{e:#}"))?;
 
         let theme_changed = old_theme != cfg.theme;
-        let hotkey_changed = old_hotkey != cfg.hotkey_vk;
+        let active_primary = cfg.active_hotkey_vk();
+        let hotkey_changed = old_hotkey != active_primary;
         (
             cfg.history_limit,
             cfg.history_retention_days,
-            cfg.hotkey_vk,
+            active_primary,
             theme_changed,
             hotkey_changed,
         )
@@ -558,7 +606,7 @@ pub fn apply_backup(
     }
     {
         let cfg = shared.cfg.lock().unwrap();
-        hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(cfg.hotkey_vk));
+        hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(cfg.active_hotkey_vk()));
         hotkey::set_rdp_compat(cfg.rdp_hotkey_compat);
         crate::refresh_tray(&app, cfg.is_english());
     }
@@ -618,6 +666,7 @@ pub fn start_mic_test(app: tauri::AppHandle, device: Option<String>) -> Result<(
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
         let mut last_emit = Instant::now() - Duration::from_millis(100);
+        let mut peak_level: f32 = 0.0;
         while let Some(msg) = rx.recv().await {
             if started.elapsed() >= Duration::from_secs(30) {
                 stop_mic_test_inner();
@@ -629,11 +678,16 @@ pub fn start_mic_test(app: tauri::AppHandle, device: Option<String>) -> Result<(
             }
             match msg {
                 AudioMsg::Level(level) => {
-                    if last_emit.elapsed() >= Duration::from_millis(55) {
+                    if level > peak_level {
+                        peak_level = level;
+                    }
+                    if last_emit.elapsed() >= Duration::from_millis(45) {
                         last_emit = Instant::now();
+                        let emit_level = peak_level;
+                        peak_level = 0.0;
                         let _ = app.emit(
                             "tapsay://mic-level",
-                            serde_json::json!({ "level": level }),
+                            serde_json::json!({ "level": emit_level }),
                         );
                     }
                 }
@@ -658,12 +712,27 @@ pub fn stop_mic_test() {
 }
 
 #[tauri::command]
-pub async fn test_asr(asr: AsrConfig) -> Result<serde_json::Value, String> {
+pub async fn test_asr(
+    state: SharedState<'_>,
+    asr: AsrConfig,
+    network: Option<NetworkConfig>,
+) -> Result<serde_json::Value, String> {
     let mut cfg = asr;
     cfg.migrate();
     if !cfg.is_configured() {
         return Err("请先填写当前识别服务的 API Key 或服务地址".into());
     }
+    let proxy = match network {
+        Some(n) => n.active_proxy().to_string(),
+        None => state
+            .inner()
+            .cfg
+            .lock()
+            .unwrap()
+            .network
+            .active_proxy()
+            .to_string(),
+    };
     let started = Instant::now();
     let (audio_tx, audio_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
     let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<AsrEvent>();
@@ -677,19 +746,31 @@ pub async fn test_asr(asr: AsrConfig) -> Result<serde_json::Value, String> {
         "qwen" => {
             let q = cfg.qwen.clone();
             tokio::spawn(async move {
-                asr_qwen::run_session(q, Vec::new(), audio_rx, ev_tx).await;
+                asr_qwen::run_session(q, Vec::new(), proxy, audio_rx, ev_tx).await;
+            });
+        }
+        "gemini" => {
+            let g = cfg.gemini.clone();
+            tokio::spawn(async move {
+                asr_gemini::run_session(g, Vec::new(), proxy, audio_rx, ev_tx).await;
+            });
+        }
+        "deepgram" => {
+            let dg = cfg.deepgram.clone();
+            tokio::spawn(async move {
+                asr_deepgram::run_session(dg, Vec::new(), proxy, audio_rx, ev_tx).await;
             });
         }
         "openai" => {
             let o = cfg.openai.clone();
             tokio::spawn(async move {
-                asr_openai::run_session(o, audio_rx, ev_tx).await;
+                asr_openai::run_session(o, Vec::new(), proxy, audio_rx, ev_tx).await;
             });
         }
         _ => {
             let d = cfg.doubao.clone();
             tokio::spawn(async move {
-                asr::run_session(d, Vec::new(), audio_rx, ev_tx).await;
+                asr::run_session(d, Vec::new(), proxy, audio_rx, ev_tx).await;
             });
         }
     }
@@ -732,16 +813,24 @@ fn parse_semver(s: &str) -> (u32, u32, u32) {
 }
 
 #[tauri::command]
-pub async fn check_update() -> Result<serde_json::Value, String> {
+pub async fn check_update(state: SharedState<'_>) -> Result<serde_json::Value, String> {
     let current = env!("CARGO_PKG_VERSION");
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
-        .user_agent(format!("TapSay/{current}"))
-        .build()
-        .map_err(|e| format!("初始化网络客户端失败：{e}"))?;
+    let proxy = state
+        .inner()
+        .cfg
+        .lock()
+        .unwrap()
+        .network
+        .active_proxy()
+        .to_string();
+    let url = "https://api.github.com/repos/vigilancez/TapSay/releases/latest";
+    let ua = format!("TapSay/{current}");
+    let client =
+        crate::ws_proxy::build_http_client(Duration::from_secs(8), &proxy, url, Some(&ua))
+            .map_err(|e| format!("初始化网络客户端失败：{e}"))?;
 
     let resp = client
-        .get("https://api.github.com/repos/vigilancez/TapSay/releases/latest")
+        .get(url)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -778,6 +867,22 @@ pub async fn check_update() -> Result<serde_json::Value, String> {
         "has_update": has_update,
         "url": url,
     }))
+}
+
+#[tauri::command]
+pub fn test_hw_led() {
+    crate::hw_hid::flash_test_led();
+}
+
+#[tauri::command]
+pub async fn pick_hw_app(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    let path = tokio::task::spawn_blocking(move || {
+        backup::pick_app_path(hwnd as windows_sys::Win32::Foundation::HWND)
+    })
+    .await
+    .map_err(|e| format!("打开文件选择器失败：{e}"))?;
+    Ok(path.map(|p| p.to_string_lossy().to_string()))
 }
 
 #[tauri::command]

@@ -34,11 +34,26 @@ pub enum HotkeyEvent {
     Up,
     AiDown,
     AiUp,
+    /// Hardware Deck physical "speak" button (always pure voice input).
+    HwDown,
+    HwUp,
+    /// Hardware Deck physical "ai_speak" button (always voice input + AI polish).
+    HwAiDown,
+    HwAiUp,
     Escape,
     /// A key pressed while the settings window was rebinding the primary shortcut (0 = cancelled).
     Captured(u32),
     /// A key pressed while the settings window was rebinding the AI polish shortcut (0 = cancelled).
     CapturedAi(u32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TriggerSlot {
+    KeyboardPrimary,
+    DedicatedAi,
+    HardwareSpeak,
+    HardwareAi,
+    Phone,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,6 +87,7 @@ pub enum Msg {
     Hotkey(HotkeyEvent),
     Remote(RemoteMsg),
     AudioError(u64, String),
+    SilenceTimeout { sid: u64, had_voice: bool },
     Asr(u64, AsrEvent),
     AsrTimeout(u64),
     MaxDuration(u64),
@@ -82,6 +98,7 @@ pub enum Msg {
 struct Recording {
     sid: u64,
     owner: Owner,
+    slot: TriggerSlot,
     ai_polish: bool,
     /// True once a tap has switched this session into "click again to stop" mode.
     locked: bool,
@@ -136,10 +153,14 @@ impl Engine {
 
     fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Hotkey(HotkeyEvent::Down) => self.on_down(false),
-            Msg::Hotkey(HotkeyEvent::Up) => self.on_up(false),
-            Msg::Hotkey(HotkeyEvent::AiDown) => self.on_down(true),
-            Msg::Hotkey(HotkeyEvent::AiUp) => self.on_up(true),
+            Msg::Hotkey(HotkeyEvent::Down) => self.on_down(TriggerSlot::KeyboardPrimary),
+            Msg::Hotkey(HotkeyEvent::Up) => self.on_up(TriggerSlot::KeyboardPrimary),
+            Msg::Hotkey(HotkeyEvent::AiDown) => self.on_down(TriggerSlot::DedicatedAi),
+            Msg::Hotkey(HotkeyEvent::AiUp) => self.on_up(TriggerSlot::DedicatedAi),
+            Msg::Hotkey(HotkeyEvent::HwDown) => self.on_down(TriggerSlot::HardwareSpeak),
+            Msg::Hotkey(HotkeyEvent::HwUp) => self.on_up(TriggerSlot::HardwareSpeak),
+            Msg::Hotkey(HotkeyEvent::HwAiDown) => self.on_down(TriggerSlot::HardwareAi),
+            Msg::Hotkey(HotkeyEvent::HwAiUp) => self.on_up(TriggerSlot::HardwareAi),
             Msg::Hotkey(HotkeyEvent::Escape) => {
                 if matches!(self.phase, Phase::Recording(_)) {
                     self.cancel();
@@ -154,12 +175,24 @@ impl Engine {
                 }
                 let _ = reply.send(ok);
                 if ok {
-                    self.begin(Owner::Phone, ai_polish);
+                    self.begin(Owner::Phone, TriggerSlot::Phone, ai_polish);
                 }
             }
             Msg::Remote(RemoteMsg::Pcm(chunk)) => {
                 if let Phase::Recording(rec) = &mut self.phase {
                     if rec.owner == Owner::Phone {
+                        if !chunk.is_empty() {
+                            let rms = (chunk
+                                .iter()
+                                .map(|&s| {
+                                    let f = s as f32 / 32768.0;
+                                    f * f
+                                })
+                                .sum::<f32>()
+                                / chunk.len() as f32)
+                                .sqrt();
+                            overlay::emit_level(&self.shared.app, rms);
+                        }
                         let _ = rec.asr_tx.send(chunk);
                     }
                 }
@@ -176,6 +209,21 @@ impl Engine {
             }
             Msg::Remote(RemoteMsg::Text(text)) => self.type_direct_phone_text(text),
             Msg::AudioError(sid, err) => self.on_audio_error(sid, err),
+            Msg::SilenceTimeout { sid, had_voice } => {
+                if matches!(&self.phase, Phase::Recording(rec) if rec.sid == sid) {
+                    if had_voice {
+                        log::info(&format!(
+                            "session {sid} hit 30s continuous silence after voice, finishing"
+                        ));
+                        self.stop();
+                    } else {
+                        log::info(&format!(
+                            "session {sid} hit 30s continuous silence with no voice, cancelling silently"
+                        ));
+                        self.cancel_silent();
+                    }
+                }
+            }
             Msg::Asr(sid, event) => self.on_asr(sid, event),
             Msg::AsrTimeout(sid) => self.on_asr_timeout(sid),
             Msg::MaxDuration(sid) => {
@@ -201,30 +249,29 @@ impl Engine {
 
     // ---------------------------------------------------------------- trigger
 
-    fn on_down(&mut self, ai_polish: bool) {
+    fn on_down(&mut self, slot: TriggerSlot) {
+        let cfg = self.config();
+        let ai_polish = resolve_slot_ai(slot, &cfg.ai);
         log::info(&format!(
-            "trigger down (ai={ai_polish}, foreground: {})",
+            "trigger down (slot={slot:?}, ai={ai_polish}, foreground: {})",
             crate::winx::foreground_exe_name()
         ));
         match &self.phase {
             Phase::Idle => {
-                if ai_polish {
-                    let cfg = self.config();
-                    if !cfg.ai.enabled || !cfg.ai.is_configured() {
-                        let msg = if cfg.is_english() {
-                            "Configure AI Polish in Settings first"
-                        } else {
-                            "请先在设置中配置 AI 整理服务"
-                        };
-                        self.flash("error", "", msg);
-                        self.open_settings();
-                        return;
-                    }
+                if ai_polish && (!cfg.ai.enabled || !cfg.ai.is_configured()) {
+                    let msg = if cfg.is_english() {
+                        "Configure AI Polish in Settings first"
+                    } else {
+                        "请先在设置中配置 AI 整理服务"
+                    };
+                    self.flash("error", "", msg);
+                    self.open_settings();
+                    return;
                 }
-                self.begin(Owner::Pc, ai_polish);
+                self.begin(Owner::Pc, slot, ai_polish);
             }
             Phase::Recording(rec)
-                if rec.owner == Owner::Pc && rec.locked && rec.ai_polish == ai_polish =>
+                if rec.owner == Owner::Pc && rec.locked && rec.slot == slot =>
             {
                 self.stop()
             }
@@ -232,15 +279,20 @@ impl Engine {
         }
     }
 
-    fn on_up(&mut self, ai_polish: bool) {
-        let threshold = self.config().tap_threshold_ms;
-        let mut should_stop = false;
+    fn on_up(&mut self, slot: TriggerSlot) {
+        let (mode, threshold) = {
+            let cfg = self.config();
+            (trigger_mode_for_slot(slot, &cfg), cfg.tap_threshold_ms)
+        };
+        let mut action = UpAction::Ignore;
         if let Phase::Recording(rec) = &mut self.phase {
-            if rec.owner == Owner::Pc && !rec.locked && rec.ai_polish == ai_polish {
-                let held = rec.down_at.map(|t| t.elapsed()).unwrap_or_default();
-                if held.as_millis() as u64 >= threshold {
-                    should_stop = true;
-                } else {
+            if rec.owner == Owner::Pc && !rec.locked && rec.slot == slot {
+                let held_ms = rec
+                    .down_at
+                    .map(|t| t.elapsed().as_millis() as u64)
+                    .unwrap_or(0);
+                action = decide_up_action(mode, held_ms, threshold);
+                if action == UpAction::Lock {
                     // A quick tap latches the recorder: keep going until the next press.
                     rec.locked = true;
                     rec.down_at = None;
@@ -256,8 +308,10 @@ impl Engine {
                 }
             }
         }
-        if should_stop {
-            self.stop();
+        match action {
+            UpAction::Stop => self.stop(),
+            UpAction::Cancel => self.cancel_silent(),
+            UpAction::Lock | UpAction::Ignore => {}
         }
     }
 
@@ -273,6 +327,7 @@ impl Engine {
         let ai_active = {
             let mut cfg = self.shared.cfg.lock().unwrap();
             cfg.hotkey_vk = vk;
+            cfg.hotkey_enabled = true;
             if let Err(e) = cfg.save() {
                 log::error(&format!("saving hotkey failed: {e:#}"));
             }
@@ -298,14 +353,15 @@ impl Engine {
         }
         let (conflict, active_vk) = {
             let mut cfg = self.shared.cfg.lock().unwrap();
-            if vk == cfg.hotkey_vk {
-                (true, cfg.ai.active_hotkey_vk(cfg.hotkey_vk))
+            let active_primary = cfg.active_hotkey_vk();
+            if active_primary != 0 && vk == active_primary {
+                (true, cfg.ai.active_hotkey_vk(active_primary))
             } else {
                 cfg.ai.hotkey_vk = vk;
                 if let Err(e) = cfg.save() {
                     log::error(&format!("saving ai hotkey failed: {e:#}"));
                 }
-                (false, cfg.ai.active_hotkey_vk(cfg.hotkey_vk))
+                (false, cfg.ai.active_hotkey_vk(active_primary))
             }
         };
         if !conflict {
@@ -324,7 +380,7 @@ impl Engine {
 
     // ---------------------------------------------------------------- session
 
-    fn begin(&mut self, owner: Owner, ai_polish: bool) {
+    fn begin(&mut self, owner: Owner, slot: TriggerSlot, ai_polish: bool) {
         if !matches!(self.phase, Phase::Idle) {
             self.hint_busy();
             return;
@@ -345,27 +401,82 @@ impl Engine {
         let sid = self.session_seq;
         self.epoch += 1;
 
-        let (asr_tx, asr_rx) = unbounded_channel::<Vec<i16>>();
+        let (asr_tx, mut asr_rx) = unbounded_channel::<Vec<i16>>();
         let (event_tx, mut event_rx) = unbounded_channel::<AsrEvent>();
         let msg_tx = self.shared.engine_tx.clone();
 
         let asr_cfg = cfg.asr.clone();
         let hotwords = cfg.clean_hotwords();
+        let proxy = cfg.network.active_proxy().to_string();
         tauri::async_runtime::spawn(async move {
+            // Lazy connect: wait for the first non-empty PCM chunk before opening any cloud
+            // WebSocket/HTTP session so holding/locking the key silently incurs zero connection,
+            // zero billing, and zero server-side packet-wait timeout (e.g. Volcengine 45000081).
+            let first = loop {
+                match asr_rx.recv().await {
+                    Some(pcm) if pcm.is_empty() => continue,
+                    Some(pcm) => break pcm,
+                    None => {
+                        let _ = event_tx.send(AsrEvent::Final(String::new()));
+                        return;
+                    }
+                }
+            };
+            let (inner_tx, inner_rx) = unbounded_channel::<Vec<i16>>();
+            let _ = inner_tx.send(first);
+            tauri::async_runtime::spawn(async move {
+                while let Some(pcm) = asr_rx.recv().await {
+                    if inner_tx.send(pcm).is_err() {
+                        break;
+                    }
+                }
+            });
+
             match asr_cfg.provider() {
                 "qwen" => {
                     crate::asr_qwen::run_session(
                         asr_cfg.qwen.clone(),
                         hotwords,
-                        asr_rx,
+                        proxy,
+                        inner_rx,
+                        event_tx,
+                    )
+                    .await
+                }
+                "gemini" => {
+                    crate::asr_gemini::run_session(
+                        asr_cfg.gemini.clone(),
+                        hotwords,
+                        proxy,
+                        inner_rx,
+                        event_tx,
+                    )
+                    .await
+                }
+                "deepgram" => {
+                    crate::asr_deepgram::run_session(
+                        asr_cfg.deepgram.clone(),
+                        hotwords,
+                        proxy,
+                        inner_rx,
                         event_tx,
                     )
                     .await
                 }
                 "openai" => {
-                    crate::asr_openai::run_session(asr_cfg.openai.clone(), asr_rx, event_tx).await
+                    crate::asr_openai::run_session(
+                        asr_cfg.openai.clone(),
+                        hotwords,
+                        proxy,
+                        inner_rx,
+                        event_tx,
+                    )
+                    .await
                 }
-                _ => asr::run_session(asr_cfg.doubao.clone(), hotwords, asr_rx, event_tx).await,
+                _ => {
+                    asr::run_session(asr_cfg.doubao.clone(), hotwords, proxy, inner_rx, event_tx)
+                        .await
+                }
             }
         });
         tauri::async_runtime::spawn(async move {
@@ -387,34 +498,52 @@ impl Engine {
                     let pump_engine = self.shared.engine_tx.clone();
                     tauri::async_runtime::spawn(async move {
                         let mut last: Option<Instant> = None;
+                        let mut peak_level: f32 = 0.0;
                         let mut gate = SilenceGate::new();
+                        let mut skip_finish_flush = false;
                         while let Some(msg) = cap_rx.recv().await {
                             match msg {
-                                AudioMsg::Pcm(pcm) => {
-                                    if let Some(chunk) = gate.push(pcm) {
+                                AudioMsg::Pcm(pcm) => match gate.push(pcm) {
+                                    GateOutput::Suppress => {}
+                                    GateOutput::Forward(chunk) => {
                                         if pump_asr.send(chunk).is_err() {
                                             break;
                                         }
                                     }
-                                }
+                                    GateOutput::SilenceTimeout { had_voice } => {
+                                        let _ = pump_engine
+                                            .send(Msg::SilenceTimeout { sid, had_voice });
+                                        if !had_voice {
+                                            skip_finish_flush = true;
+                                        }
+                                        break;
+                                    }
+                                },
                                 AudioMsg::Level(level) => {
+                                    if level > peak_level {
+                                        peak_level = level;
+                                    }
                                     let now = Instant::now();
                                     let due = last
                                         .map(|t| now.duration_since(t) >= Duration::from_millis(45))
                                         .unwrap_or(true);
                                     if due {
                                         last = Some(now);
-                                        overlay::emit_level(&pump_app, level);
+                                        overlay::emit_level(&pump_app, peak_level);
+                                        peak_level = 0.0;
                                     }
                                 }
                                 AudioMsg::Error(err) => {
                                     let _ = pump_engine.send(Msg::AudioError(sid, err));
+                                    skip_finish_flush = true;
                                     break;
                                 }
                             }
                         }
-                        if let Some(rest) = gate.finish() {
-                            let _ = pump_asr.send(rest);
+                        if !skip_finish_flush {
+                            if let Some(rest) = gate.finish() {
+                                let _ = pump_asr.send(rest);
+                            }
                         }
                     });
                 }
@@ -426,17 +555,20 @@ impl Engine {
             }
         }
 
+        let trigger_mode = trigger_mode_for_slot(slot, &cfg);
+        let start_locked = owner == Owner::Pc && trigger_mode == "toggle";
         log::info(&format!(
-            "session {sid} started by {} (ai={ai_polish})",
+            "session {sid} started by {} (ai={ai_polish}, mode={trigger_mode})",
             owner.as_str()
         ));
         self.phase = Phase::Recording(Recording {
             sid,
             owner,
+            slot,
             ai_polish,
-            locked: false,
+            locked: start_locked,
             started: Instant::now(),
-            down_at: Some(Instant::now()),
+            down_at: if start_locked { None } else { Some(Instant::now()) },
             asr_tx,
             capture,
             text: String::new(),
@@ -447,15 +579,23 @@ impl Engine {
             &self.shared.app,
             "listening",
             "",
-            match (en, owner, ai_polish) {
-                (true, Owner::Pc, true) => "AI Polish · Release to finish, tap to lock",
-                (true, Owner::Pc, false) => "Release to finish, tap to lock",
-                (true, Owner::Phone, true) => "Phone · AI Polish recording…",
-                (true, Owner::Phone, false) => "Phone recording…",
-                (false, Owner::Pc, true) => "AI 整理 · 松开结束，轻点锁定",
-                (false, Owner::Pc, false) => "松开结束，轻点锁定",
-                (false, Owner::Phone, true) => "手机 · AI 整理录音中…",
-                (false, Owner::Phone, false) => "手机录音中…",
+            match (en, owner, ai_polish, trigger_mode) {
+                (true, Owner::Pc, true, "hold") => "AI Polish · Release to finish",
+                (true, Owner::Pc, false, "hold") => "Release to finish",
+                (true, Owner::Pc, true, "toggle") => "AI Polish · Recording, press again to stop",
+                (true, Owner::Pc, false, "toggle") => "Recording, press again to stop",
+                (true, Owner::Pc, true, _) => "AI Polish · Release to finish, tap to lock",
+                (true, Owner::Pc, false, _) => "Release to finish, tap to lock",
+                (true, Owner::Phone, true, _) => "Phone · AI Polish recording…",
+                (true, Owner::Phone, false, _) => "Phone recording…",
+                (false, Owner::Pc, true, "hold") => "AI 整理 · 松开结束",
+                (false, Owner::Pc, false, "hold") => "松开结束",
+                (false, Owner::Pc, true, "toggle") => "AI 整理 · 录音中，再按一次结束",
+                (false, Owner::Pc, false, "toggle") => "录音中，再按一次结束",
+                (false, Owner::Pc, true, _) => "AI 整理 · 松开结束，轻点锁定",
+                (false, Owner::Pc, false, _) => "松开结束，轻点锁定",
+                (false, Owner::Phone, true, _) => "手机 · AI 整理录音中…",
+                (false, Owner::Phone, false, _) => "手机录音中…",
             },
         );
         overlay::show(&self.shared.app);
@@ -525,6 +665,26 @@ impl Engine {
         self.flash("idle", "", msg);
     }
 
+    fn cancel_silent(&mut self) {
+        let rec = match std::mem::replace(&mut self.phase, Phase::Idle) {
+            Phase::Recording(rec) => rec,
+            other => {
+                self.phase = other;
+                return;
+            }
+        };
+        hotkey::CAPTURE_ESC.store(false, Ordering::SeqCst);
+        if let Some(capture) = rec.capture {
+            tauri::async_runtime::spawn_blocking(move || drop(capture));
+        }
+        drop(rec.asr_tx);
+        log::info(&format!(
+            "session {} ignored (brief accidental tap in hold mode)",
+            rec.sid
+        ));
+        overlay::hide(&self.shared.app);
+    }
+
     fn on_audio_error(&mut self, sid: u64, err: String) {
         let matches_rec = matches!(&self.phase, Phase::Recording(rec) if rec.sid == sid);
         if !matches_rec {
@@ -547,27 +707,38 @@ impl Engine {
                 if let Phase::Recording(rec) = &mut self.phase {
                     if rec.sid == sid {
                         rec.text = text.clone();
-                        let en = self.shared.cfg.lock().unwrap().is_english();
-                        let hint = if rec.locked {
-                            match (en, rec.ai_polish) {
-                                (true, true) => "AI Polish · Locked, press again to stop",
-                                (true, false) => "Locked, press again to stop",
-                                (false, true) => "AI 整理 · 已锁定，再按一次结束",
-                                (false, false) => "已锁定，再按一次结束",
-                            }
-                        } else if rec.owner == Owner::Phone {
+                        let (en, trigger_mode) = {
+                            let c = self.shared.cfg.lock().unwrap();
+                            (c.is_english(), trigger_mode_for_slot(rec.slot, &c))
+                        };
+                        let hint = if rec.owner == Owner::Phone {
                             match (en, rec.ai_polish) {
                                 (true, true) => "Phone · AI Polish recording…",
                                 (true, false) => "Phone recording…",
                                 (false, true) => "手机 · AI 整理录音中…",
                                 (false, false) => "手机录音中…",
                             }
+                        } else if rec.locked {
+                            match (en, rec.ai_polish, trigger_mode) {
+                                (true, true, "toggle") => "AI Polish · Recording, press again to stop",
+                                (true, false, "toggle") => "Recording, press again to stop",
+                                (true, true, _) => "AI Polish · Locked, press again to stop",
+                                (true, false, _) => "Locked, press again to stop",
+                                (false, true, "toggle") => "AI 整理 · 录音中，再按一次结束",
+                                (false, false, "toggle") => "录音中，再按一次结束",
+                                (false, true, _) => "AI 整理 · 已锁定，再按一次结束",
+                                (false, false, _) => "已锁定，再按一次结束",
+                            }
                         } else {
-                            match (en, rec.ai_polish) {
-                                (true, true) => "AI Polish · Release to finish, tap to lock",
-                                (true, false) => "Release to finish, tap to lock",
-                                (false, true) => "AI 整理 · 松开结束，轻点锁定",
-                                (false, false) => "松开结束，轻点锁定",
+                            match (en, rec.ai_polish, trigger_mode) {
+                                (true, true, "hold") => "AI Polish · Release to finish",
+                                (true, false, "hold") => "Release to finish",
+                                (true, true, _) => "AI Polish · Release to finish, tap to lock",
+                                (true, false, _) => "Release to finish, tap to lock",
+                                (false, true, "hold") => "AI 整理 · 松开结束",
+                                (false, false, "hold") => "松开结束",
+                                (false, true, _) => "AI 整理 · 松开结束，轻点锁定",
+                                (false, false, _) => "松开结束，轻点锁定",
                             }
                         };
                         overlay::emit_state(&self.shared.app, "listening", &text, hint);
@@ -632,8 +803,13 @@ impl Engine {
             let owner = fin.owner;
             let preset_used = cfg.ai.preset.clone();
             tauri::async_runtime::spawn(async move {
-                let (final_text, raw_text, ai_preset, source) =
-                    match crate::ai_polish::polish(&cfg.ai, &text).await {
+                let (final_text, raw_text, ai_preset, source) = match crate::ai_polish::polish(
+                    &cfg.ai,
+                    &text,
+                    &cfg.network.active_proxy(),
+                )
+                .await
+                {
                         Ok(polished) => {
                             log::info(&format!(
                                 "ai polish ok (in={} chars, out={} chars)",
@@ -680,7 +856,7 @@ impl Engine {
             return;
         }
         let cfg = self.config();
-        {
+        let snapshot_items = {
             let mut items = self.shared.history.lock().unwrap();
             history::push(
                 &mut items,
@@ -695,7 +871,9 @@ impl Engine {
                 cfg.history_limit,
                 cfg.history_retention_days,
             );
-        }
+            items.clone()
+        };
+        let _ = self.shared.app.emit("tapsay://history-changed", &snapshot_items);
 
         self.epoch += 1;
         let epoch = self.epoch;
@@ -801,6 +979,7 @@ impl Engine {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record_and_type(
     shared: Arc<Shared>,
     cfg: Config,
@@ -811,7 +990,7 @@ fn record_and_type(
     recorded_ms: u64,
     epoch: u64,
 ) {
-    {
+    let snapshot_items = {
         let mut items = shared.history.lock().unwrap();
         history::push(
             &mut items,
@@ -826,7 +1005,9 @@ fn record_and_type(
             cfg.history_limit,
             cfg.history_retention_days,
         );
-    }
+        items.clone()
+    };
+    let _ = shared.app.emit("tapsay://history-changed", &snapshot_items);
 
     let en = cfg.is_english();
     overlay::emit_state(
@@ -953,32 +1134,58 @@ fn replace_punctuation(text: &str) -> String {
     out
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum GateOutput {
+    Suppress,
+    Forward(Vec<i16>),
+    SilenceTimeout { had_voice: bool },
+}
+
 /// Lightweight client-side silence gate to avoid streaming dead silence to cloud ASR.
 ///
-/// Keeps a 300 ms pre-roll ring buffer so word onsets are never clipped, preserves
-/// natural mid-utterance pauses (1500 ms hangover), and flushes buffered audio on close
-/// if the whole recording stayed below threshold (quiet speech or silent smoke tests).
+/// - Before first voice: suppresses all silence (paired with lazy WebSocket connect so
+///   holding the key silently incurs zero connection, zero billing, and zero timeout).
+/// - Keeps a 300 ms pre-roll ring buffer so word onsets are never clipped.
+/// - Preserves natural mid-utterance pauses (1500 ms hangover), then sends a tiny 200 ms
+///   (3200 samples = 1 Doubao packet) silent keepalive every 5 s while paused so cloud ASR
+///   servers (e.g. Volcengine ~8 s `45000081` packet timeout) never drop the live session.
+/// - Emits `SilenceTimeout` after 30 s of continuous silence so forgotten sessions finish
+///   cleanly (inserting spoken text if any, or cancelling silently if none).
 struct SilenceGate {
     threshold: f32,
     preroll_samples: usize,
     hangover_samples: usize,
+    keepalive_interval_samples: usize,
+    keepalive_chunk_samples: usize,
+    silence_timeout_samples: usize,
     active: bool,
     forwarded_any: bool,
     silent_samples: usize,
+    gated_silence_samples: usize,
+    continuous_silence_samples: usize,
     preroll: VecDeque<i16>,
 }
 
 impl SilenceGate {
     fn new() -> Self {
-        let preroll_samples = (audio::TARGET_RATE as usize * 300) / 1000;
-        let hangover_samples = (audio::TARGET_RATE as usize * 1500) / 1000;
+        let rate = audio::TARGET_RATE as usize;
+        let preroll_samples = (rate * 300) / 1000;
+        let hangover_samples = (rate * 1500) / 1000;
+        let keepalive_interval_samples = rate * 5;
+        let keepalive_chunk_samples = (rate * 200) / 1000; // 3200 samples = 1 full ASR packet
+        let silence_timeout_samples = rate * 30;
         Self {
             threshold: 0.005, // ~ -46 dBFS
             preroll_samples,
             hangover_samples,
+            keepalive_interval_samples,
+            keepalive_chunk_samples,
+            silence_timeout_samples,
             active: false,
             forwarded_any: false,
             silent_samples: 0,
+            gated_silence_samples: 0,
+            continuous_silence_samples: 0,
             preroll: VecDeque::with_capacity(preroll_samples),
         }
     }
@@ -992,9 +1199,9 @@ impl SilenceGate {
         }
     }
 
-    fn push(&mut self, pcm: Vec<i16>) -> Option<Vec<i16>> {
+    fn push(&mut self, pcm: Vec<i16>) -> GateOutput {
         if pcm.is_empty() {
-            return None;
+            return GateOutput::Suppress;
         }
         let rms = (pcm
             .iter()
@@ -1008,33 +1215,57 @@ impl SilenceGate {
 
         if rms >= self.threshold {
             self.silent_samples = 0;
+            self.gated_silence_samples = 0;
+            self.continuous_silence_samples = 0;
             self.forwarded_any = true;
             if !self.active {
                 self.active = true;
                 if self.preroll.is_empty() {
-                    return Some(pcm);
+                    return GateOutput::Forward(pcm);
                 }
                 let mut out = Vec::with_capacity(self.preroll.len() + pcm.len());
                 out.extend(self.preroll.drain(..));
                 out.extend_from_slice(&pcm);
-                return Some(out);
+                return GateOutput::Forward(out);
             }
-            return Some(pcm);
+            return GateOutput::Forward(pcm);
+        }
+
+        self.continuous_silence_samples += pcm.len();
+        if self.continuous_silence_samples >= self.silence_timeout_samples {
+            return GateOutput::SilenceTimeout {
+                had_voice: self.forwarded_any,
+            };
         }
 
         if self.active {
             self.silent_samples += pcm.len();
             if self.silent_samples <= self.hangover_samples {
-                return Some(pcm);
+                return GateOutput::Forward(pcm);
             }
             self.active = false;
+            self.gated_silence_samples = 0;
         }
+
         self.push_preroll(&pcm);
-        None
+
+        // Once a cloud ASR session is open, send a 200 ms silent keepalive every 5 s of gated
+        // silence so server-side packet-wait timers (~8 s on Doubao) never abort a pause.
+        if self.forwarded_any {
+            self.gated_silence_samples += pcm.len();
+            if self.gated_silence_samples >= self.keepalive_interval_samples {
+                self.gated_silence_samples = 0;
+                return GateOutput::Forward(vec![0i16; self.keepalive_chunk_samples]);
+            }
+        }
+        GateOutput::Suppress
     }
 
     fn finish(&mut self) -> Option<Vec<i16>> {
-        if !self.forwarded_any && !self.preroll.is_empty() {
+        // In debug builds (`e2e.ps1` silent smoke tests), flush buffered pre-roll on release
+        // so the local stub ASR still receives a frame; in release builds, skip flushing dead
+        // silence so silent holds never trigger unnecessary cloud connections or billing.
+        if cfg!(debug_assertions) && !self.forwarded_any && !self.preroll.is_empty() {
             return Some(self.preroll.drain(..).collect());
         }
         None
@@ -1109,33 +1340,190 @@ mod tests {
         let mut gate = SilenceGate::new();
         // 1 second of leading silence (10 chunks of 1600 samples = 100 ms each).
         for _ in 0..10 {
-            assert!(gate.push(vec![0i16; 1600]).is_none());
+            assert_eq!(gate.push(vec![0i16; 1600]), GateOutput::Suppress);
         }
         // Speech chunk arrives: should emit 300 ms pre-roll (4800) + 1600 speech samples.
         let speech = vec![4000i16; 1600];
-        let out = gate.push(speech).expect("speech should open gate");
-        assert_eq!(out.len(), 4800 + 1600);
+        match gate.push(speech) {
+            GateOutput::Forward(out) => assert_eq!(out.len(), 4800 + 1600),
+            other => panic!("expected Forward, got {other:?}"),
+        }
         // After speech has been forwarded, finish() does not emit extra tail.
         assert!(gate.finish().is_none());
     }
 
     #[test]
-    fn silence_gate_mutes_extended_mid_utterance_silence() {
+    fn silence_gate_mutes_extended_mid_utterance_silence_and_sends_keepalive() {
         let mut gate = SilenceGate::new();
-        assert!(gate.push(vec![4000i16; 1600]).is_some());
+        assert!(matches!(
+            gate.push(vec![4000i16; 1600]),
+            GateOutput::Forward(_)
+        ));
         // First 1500 ms of silence passes through (hangover).
         for _ in 0..15 {
-            assert!(gate.push(vec![0i16; 1600]).is_some());
+            assert!(matches!(
+                gate.push(vec![0i16; 1600]),
+                GateOutput::Forward(_)
+            ));
         }
-        // Further silence is gated.
-        assert!(gate.push(vec![0i16; 1600]).is_none());
+        // Next 4.9 s (49 chunks of 100 ms) are suppressed.
+        for _ in 0..49 {
+            assert_eq!(gate.push(vec![0i16; 1600]), GateOutput::Suppress);
+        }
+        // At 5.0 s of gated silence, emits one 200 ms (3200-sample) silent keepalive packet.
+        match gate.push(vec![0i16; 1600]) {
+            GateOutput::Forward(pkt) => assert_eq!(pkt.len(), 3200),
+            other => panic!("expected 200 ms keepalive Forward, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn silence_gate_never_sends_keepalive_before_voice_and_times_out_at_30s() {
+        let mut gate = SilenceGate::new();
+        // 29.9 s of leading silence (299 chunks of 100 ms): strictly suppressed (0 packets).
+        for _ in 0..299 {
+            assert_eq!(gate.push(vec![0i16; 1600]), GateOutput::Suppress);
+        }
+        // At 30.0 s, emits SilenceTimeout { had_voice: false }.
+        assert_eq!(
+            gate.push(vec![0i16; 1600]),
+            GateOutput::SilenceTimeout { had_voice: false }
+        );
+
+        // Now verify mid-session 30 s continuous silence after voice -> had_voice: true.
+        let mut gate2 = SilenceGate::new();
+        assert!(matches!(
+            gate2.push(vec![4000i16; 1600]),
+            GateOutput::Forward(_)
+        ));
+        let mut timed_out = false;
+        let mut keepalives = 0usize;
+        for i in 0..300 {
+            match gate2.push(vec![0i16; 1600]) {
+                GateOutput::Forward(v) if i >= 15 && v.len() == 3200 => keepalives += 1,
+                GateOutput::SilenceTimeout { had_voice } => {
+                    assert!(had_voice);
+                    timed_out = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(timed_out);
+        assert!(keepalives >= 5);
     }
 
     #[test]
     fn silence_gate_flushes_preroll_if_entire_session_was_quiet() {
         let mut gate = SilenceGate::new();
-        assert!(gate.push(vec![10i16; 1600]).is_none());
-        let tail = gate.finish().expect("quiet session should flush pre-roll");
+        assert_eq!(gate.push(vec![10i16; 1600]), GateOutput::Suppress);
+        let tail = gate.finish().expect("quiet session should flush pre-roll in debug/test");
         assert_eq!(tail.len(), 1600);
+    }
+
+    #[test]
+    fn trigger_mode_up_decisions_match_modes() {
+        // Hold-only: brief accidental bump (<250 ms) cancels silently; normal hold stops; never locks.
+        assert_eq!(decide_up_action("hold", 80, 300), UpAction::Cancel);
+        assert_eq!(decide_up_action("hold", 220, 300), UpAction::Cancel);
+        assert_eq!(decide_up_action("hold", 260, 300), UpAction::Stop);
+        assert_eq!(decide_up_action("hold", 1000, 300), UpAction::Stop);
+
+        // Toggle-only: release never stops or locks (session already started locked).
+        assert_eq!(decide_up_action("toggle", 50, 300), UpAction::Ignore);
+        assert_eq!(decide_up_action("toggle", 1000, 300), UpAction::Ignore);
+
+        // Hybrid: short tap locks, long hold stops.
+        assert_eq!(decide_up_action("hybrid", 120, 300), UpAction::Lock);
+        assert_eq!(decide_up_action("hybrid", 300, 300), UpAction::Stop);
+    }
+
+    #[test]
+    fn shared_ai_mode_merges_keyboard_only_and_releases_dedicated_key() {
+        let mut cfg = Config {
+            trigger_mode: "hold".into(),
+            ..Config::default()
+        };
+        cfg.ai.enabled = true;
+        cfg.ai.keyboard_enabled = true;
+        cfg.ai.press_mode = "toggle".into();
+        cfg.hardware.trigger_mode = "hybrid".into();
+
+        // Dedicated mode: keyboard primary is raw (hold), dedicated AI key is active (toggle),
+        // hardware Deck speak & AI both use hardware.trigger_mode (hybrid).
+        assert_eq!(cfg.ai.active_hotkey_vk(0xA5), 0xA3);
+        assert!(!resolve_slot_ai(TriggerSlot::KeyboardPrimary, &cfg.ai));
+        assert!(resolve_slot_ai(TriggerSlot::DedicatedAi, &cfg.ai));
+        assert!(!resolve_slot_ai(TriggerSlot::HardwareSpeak, &cfg.ai));
+        assert!(resolve_slot_ai(TriggerSlot::HardwareAi, &cfg.ai));
+        assert_eq!(trigger_mode_for_slot(TriggerSlot::KeyboardPrimary, &cfg), "hold");
+        assert_eq!(trigger_mode_for_slot(TriggerSlot::DedicatedAi, &cfg), "toggle");
+        assert_eq!(trigger_mode_for_slot(TriggerSlot::HardwareSpeak, &cfg), "hybrid");
+        assert_eq!(trigger_mode_for_slot(TriggerSlot::HardwareAi, &cfg), "hybrid");
+
+        // Shared mode: keyboard primary triggers AI (following cfg.trigger_mode = hold),
+        // dedicated key is released (0), hardware Deck "speak" stays pure voice input.
+        cfg.ai.trigger_mode = "shared".into();
+        assert_eq!(cfg.ai.active_hotkey_vk(0xA5), 0);
+        assert!(resolve_slot_ai(TriggerSlot::KeyboardPrimary, &cfg.ai));
+        assert!(!resolve_slot_ai(TriggerSlot::HardwareSpeak, &cfg.ai));
+        assert!(resolve_slot_ai(TriggerSlot::HardwareAi, &cfg.ai));
+
+        // Keyboard disabled (peripherals-only): no keyboard AI hotkey at all, primary stays raw,
+        // while Hardware Deck AI key still triggers AI polish.
+        cfg.ai.keyboard_enabled = false;
+        assert_eq!(cfg.ai.active_hotkey_vk(0xA5), 0);
+        assert!(!resolve_slot_ai(TriggerSlot::KeyboardPrimary, &cfg.ai));
+        assert!(resolve_slot_ai(TriggerSlot::HardwareAi, &cfg.ai));
+    }
+}
+
+fn resolve_slot_ai(slot: TriggerSlot, ai: &crate::config::AiPolishConfig) -> bool {
+    match slot {
+        TriggerSlot::DedicatedAi | TriggerSlot::HardwareAi => true,
+        TriggerSlot::HardwareSpeak | TriggerSlot::Phone => false,
+        TriggerSlot::KeyboardPrimary => {
+            ai.enabled && ai.keyboard_enabled && ai.trigger_mode() == "shared"
+        }
+    }
+}
+
+fn trigger_mode_for_slot(slot: TriggerSlot, cfg: &Config) -> &'static str {
+    match slot {
+        TriggerSlot::KeyboardPrimary => cfg.trigger_mode(),
+        TriggerSlot::DedicatedAi => cfg.ai.press_mode(),
+        TriggerSlot::HardwareSpeak | TriggerSlot::HardwareAi => cfg.hardware.trigger_mode(),
+        TriggerSlot::Phone => "hold",
+    }
+}
+
+/// Minimum hold duration in push-to-talk-only mode; shorter taps are treated as accidental bumps.
+const HOLD_MIN_MS: u64 = 250;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UpAction {
+    Stop,
+    Cancel,
+    Lock,
+    Ignore,
+}
+
+fn decide_up_action(mode: &str, held_ms: u64, tap_threshold_ms: u64) -> UpAction {
+    match mode {
+        "toggle" => UpAction::Ignore,
+        "hybrid" => {
+            if held_ms >= tap_threshold_ms {
+                UpAction::Stop
+            } else {
+                UpAction::Lock
+            }
+        }
+        _ => {
+            if held_ms < HOLD_MIN_MS {
+                UpAction::Cancel
+            } else {
+                UpAction::Stop
+            }
+        }
     }
 }

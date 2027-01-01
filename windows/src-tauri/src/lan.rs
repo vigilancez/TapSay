@@ -113,7 +113,7 @@ pub fn local_ipv4() -> Option<String> {
                 if_addrs::IfAddr::V4(v4) => Some(v4.ip),
                 _ => None,
             })
-            .filter(|ip| is_lan_ipv4(ip))
+            .filter(is_lan_ipv4)
             .collect();
         // Prefer 192.168/16, then 10/8, then 172.16/12: the order a home/office LAN is
         // most likely to use, and the order most likely to match the QR code's host.

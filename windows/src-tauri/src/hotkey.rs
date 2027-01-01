@@ -108,7 +108,8 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
         // automation.
         let injected = kb.flags & LLKHF_INJECTED != 0;
         if !injected || cfg!(debug_assertions) {
-            if vk == HOTKEY_VK.load(Ordering::Relaxed) && (down || up) {
+            let primary_vk = HOTKEY_VK.load(Ordering::Relaxed);
+            if primary_vk != 0 && vk == primary_vk && (down || up) {
                 if down {
                     // filter auto-repeat
                     if !HOTKEY_HELD.swap(true, Ordering::SeqCst) {
@@ -227,7 +228,7 @@ unsafe fn is_remote_or_vm_window(hwnd: HWND) -> bool {
 
     let full = String::from_utf16_lossy(&path_buf[..len as usize]);
     let exe = full
-        .rsplit(|c| c == '\\' || c == '/')
+        .rsplit(['\\', '/'])
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();

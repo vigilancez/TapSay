@@ -137,7 +137,7 @@ fn resolve_endpoint(cfg: &AiPolishConfig) -> Result<(String, String, String), St
     }
 }
 
-pub async fn polish(cfg: &AiPolishConfig, raw_text: &str) -> Result<String, String> {
+pub async fn polish(cfg: &AiPolishConfig, raw_text: &str, proxy: &str) -> Result<String, String> {
     let trimmed = raw_text.trim();
     if trimmed.is_empty() {
         return Ok(String::new());
@@ -147,10 +147,13 @@ pub async fn polish(cfg: &AiPolishConfig, raw_text: &str) -> Result<String, Stri
     let system_prompt = resolve_system_prompt(cfg);
     let timeout_secs = cfg.timeout_secs.clamp(3, 30);
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(timeout_secs))
-        .build()
-        .map_err(|e| format!("初始化 HTTP 客户端失败：{e}"))?;
+    let client = crate::ws_proxy::build_http_client(
+        Duration::from_secs(timeout_secs),
+        proxy,
+        &url,
+        None,
+    )
+    .map_err(|e| format!("初始化 HTTP 客户端失败：{e}"))?;
 
     let body = ChatRequest {
         model,
@@ -215,9 +218,9 @@ pub async fn polish(cfg: &AiPolishConfig, raw_text: &str) -> Result<String, Stri
     Ok(content)
 }
 
-pub async fn test_connection(cfg: &AiPolishConfig) -> Result<(String, u64), String> {
+pub async fn test_connection(cfg: &AiPolishConfig, proxy: &str) -> Result<(String, u64), String> {
     let sample = "呃，那个，明天下午三点开会，不对改成四点，讨论一下新版本发布的事儿。";
     let started = Instant::now();
-    let out = polish(cfg, sample).await?;
+    let out = polish(cfg, sample, proxy).await?;
     Ok((out, started.elapsed().as_millis() as u64))
 }

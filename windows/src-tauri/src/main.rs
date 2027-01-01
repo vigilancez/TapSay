@@ -7,6 +7,8 @@
 
 mod ai_polish;
 mod asr;
+mod asr_deepgram;
+mod asr_gemini;
 mod asr_openai;
 mod asr_qwen;
 mod audio;
@@ -18,6 +20,7 @@ mod config;
 mod engine;
 mod history;
 mod hotkey;
+mod hw_hid;
 mod lan;
 mod log;
 mod overlay;
@@ -26,6 +29,7 @@ mod state;
 mod theme;
 mod typer;
 mod winx;
+mod ws_proxy;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -86,14 +90,16 @@ fn main() {
 
             overlay::init(theme::resolve(&cfg));
             engine::start(shared.clone(), rx);
+            let active_primary = cfg.active_hotkey_vk();
             hotkey::start(
-                cfg.hotkey_vk,
-                cfg.ai.active_hotkey_vk(cfg.hotkey_vk),
+                active_primary,
+                cfg.ai.active_hotkey_vk(active_primary),
                 cfg.rdp_hotkey_compat,
                 tx,
             );
             lan::restart(&shared);
             bt::restart(&shared);
+            hw_hid::start(shared.clone());
             if let Err(e) = build_tray(&handle, cfg.is_english()) {
                 log::error(&format!("tray icon failed: {e}"));
             }
@@ -128,6 +134,9 @@ fn main() {
             commands::finish_hotkey_capture,
             commands::test_ai_polish,
             commands::test_asr,
+            commands::test_proxy,
+            commands::test_hw_led,
+            commands::pick_hw_app,
             commands::start_mic_test,
             commands::stop_mic_test,
             commands::check_update,

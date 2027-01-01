@@ -4,25 +4,29 @@ const T = (zh, en) => (I18N ? I18N.t(zh, en) : zh);
 const KN = (name) => (I18N ? I18N.keyName(name) : name);
 
 const TITLE_ZH = {
-  asr: ["识别服务", "豆包 / 千问 / 本地模型"],
-  recording: ["触发与录音", "热键、轻点判定与麦克风"],
+  asr: ["识别服务", "豆包 / 千问 / Gemini / Deepgram / OpenAI 兼容"],
+  recording: ["触发与录音", "热键、触发模式与麦克风"],
   text: ["文本处理", "标点、空白与识别热词"],
   ai: ["AI 整理", "独立触发键 · DeepSeek / OpenAI 兼容模型润色"],
   phone: ["手机麦克风", "把安卓手机当成无线麦克风"],
+  hardware: ["硬件控制器", "TapSay Deck USB 旋钮与三键自定义"],
   general: ["常规设置", "界面语言、运行权限、远程兼容与开机自启"],
   history: ["识别历史", "最近上屏的文字"],
   backup: ["数据备份", "导出与导入应用设置、API Key、热词和历史"],
+  network: ["网络配置", "全局代理设置（统一作用于云端服务，自动绕过本机）"],
   about: ["关于", "版本、数据目录与用法"],
 };
 const TITLE_EN = {
-  asr: ["ASR Service", "Doubao / Qwen / Local Model"],
-  recording: ["Trigger & Mic", "Hotkey, tap threshold & microphone"],
+  asr: ["ASR Service", "Doubao / Qwen / Gemini / Deepgram / OpenAI-Compatible"],
+  recording: ["Trigger & Mic", "Hotkey, trigger mode & microphone"],
   text: ["Post-Process", "Punctuation, output mode & hotwords"],
   ai: ["AI Polish", "Secondary hotkey · DeepSeek / OpenAI-compatible"],
   phone: ["Phone Mic", "Use your Android phone as a wireless mic"],
+  hardware: ["Hardware Deck", "TapSay Deck USB knob & 3-key customization"],
   general: ["General", "Language, privileges, remote compat & startup"],
   history: ["History", "Recently inserted transcripts"],
   backup: ["Backup", "Export & import settings, API keys, hotwords & history"],
+  network: ["Network", "Global proxy settings (shared by cloud services, bypasses localhost)"],
   about: ["About", "Version, data folder & usage"],
 };
 let activeTab = "history";
@@ -47,10 +51,21 @@ function applyTheme(resolved) {
   document.documentElement.dataset.theme = resolved === "light" ? "light" : "dark";
 }
 
+const ICON_MOON_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+const ICON_SUN_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.7" y2="17.3"/><line x1="17.3" y1="6.7" x2="19.07" y2="4.93"/></svg>';
+
 function renderThemeButton() {
   const btn = $("btnTheme");
-  btn.textContent =
-    themeMode === "light" ? T("☀ 明亮", "☀ Light") : T("☾ 暗色", "☾ Dark");
+  if (!btn) return;
+  const isLight = themeMode === "light";
+  btn.innerHTML = isLight ? ICON_SUN_SVG : ICON_MOON_SVG;
+  const tip = isLight
+    ? T("当前明亮模式，点击切换暗色模式", "Light mode — switch to dark mode")
+    : T("当前暗色模式，点击切换明亮模式", "Dark mode — switch to light mode");
+  btn.title = tip;
+  btn.setAttribute("aria-label", tip);
 }
 
 function paintLanguage(cfg, rt) {
@@ -156,27 +171,179 @@ function paintAsr(asr) {
   document.querySelectorAll(".provider-panel").forEach((panel) => {
     panel.hidden = panel.dataset.for !== provider;
   });
+  const titleEl = $("asrPanelTitle");
+  if (titleEl) {
+    titleEl.textContent =
+      provider === "qwen"
+        ? T("千问模型（阿里云百炼）", "Qwen Model (Alibaba DashScope)")
+        : provider === "gemini"
+          ? T("Gemini（Google AI Studio）", "Gemini (Google AI Studio)")
+          : provider === "deepgram"
+            ? T("Deepgram（实时流式）", "Deepgram (Real-Time Streaming)")
+            : provider === "openai"
+              ? T("OpenAI 兼容（Groq / OpenAI / 本地）", "OpenAI-Compatible (Groq / OpenAI / Local)")
+              : T("豆包模型（火山引擎）", "Doubao Model (Volcengine)");
+  }
+  const testOut = $("asrTestResult");
+  if (testOut && testOut.dataset.provider !== provider) {
+    testOut.hidden = true;
+    testOut.textContent = "";
+    testOut.className = "help asr-test-msg";
+    testOut.dataset.provider = provider;
+  }
 
   const doubao = asr.doubao || {};
   $("doubaoKey").value = doubao.api_key || "";
   $("doubaoResource").value = doubao.resource_id || "";
-  $("doubaoEndpoint").value = doubao.endpoint || "";
+  const dbEp = doubao.endpoint || "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async";
+  $("doubaoEndpoint").value = dbEp;
+  $("doubaoEnableNonstream").checked = doubao.enable_nonstream !== false;
+  $("doubaoEnableDdc").checked = !!doubao.enable_ddc;
+  paintDoubaoMode(dbEp);
 
   const qwen = asr.qwen || {};
   $("qwenKey").value = qwen.api_key || "";
   $("qwenWorkspace").value = qwen.workspace || "";
   $("qwenRegion").value = qwen.region || "cn-beijing";
-  $("qwenModel").value = qwen.model || "";
+  $("qwenModel").value = qwen.model || "qwen-audio-3.1-asr-flash-message";
   $("qwenLanguage").value = qwen.language || "";
   $("qwenVad").value = qwen.vad_model || "near_meeting_16k";
   $("qwenSilence").value = qwen.max_sentence_silence || 800;
   $("qwenKeepDialect").checked = !!qwen.keep_dialect;
+  $("qwenDisfluencyRemoval").checked = !!qwen.disfluency_removal;
+  $("qwenIntermediateResult").checked = !!qwen.intermediate_result;
+  paintQwenMode(qwen.model || "qwen-audio-3.1-asr-flash-message");
+
+  const gemini = asr.gemini || {};
+  $("geminiKey").value = gemini.api_key || "";
+  $("geminiModel").value = gemini.model || "gemini-transcribe-live-1";
+  $("geminiLanguage").value = gemini.language || "";
+  $("geminiEndpoint").value = gemini.endpoint || "";
+  paintGeminiMode(gemini.mode || "VERBATIM", gemini.model || "gemini-transcribe-live-1");
+
+  const deepgram = asr.deepgram || {};
+  $("deepgramKey").value = deepgram.api_key || "";
+  $("deepgramModel").value = deepgram.model || "nova-3";
+  $("deepgramLanguage").value = deepgram.language ?? "multi";
+  $("deepgramSmartFormat").checked = deepgram.smart_format !== false;
+  $("deepgramEndpoint").value = deepgram.endpoint || "";
+  paintDeepgramMode(deepgram.model || "nova-3");
 
   const openai = asr.openai || {};
   $("openaiBase").value = openai.base_url || "";
   $("openaiKey").value = openai.api_key || "";
   $("openaiModel").value = openai.model || "";
   $("openaiLanguage").value = openai.language || "";
+  paintOpenAiPreset(openai.base_url || "");
+}
+
+function paintGeminiMode(mode, modelName) {
+  const norm = (mode || "VERBATIM").toUpperCase() === "SMART" ? "SMART" : "VERBATIM";
+  const m = (modelName || "gemini-transcribe-live-1").trim();
+  document.querySelectorAll("#geminiModeChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.geminiMode === norm);
+  });
+  const hintEl = $("geminiModeHint");
+  if (hintEl) {
+    const desc =
+      norm === "SMART"
+        ? T(
+            "智能顺句：边说边出实时字幕，自动去掉口语赘词、合并口误自我纠正，并优化数字日期格式。",
+            "Smart mode: live captions while speaking, auto-removing fillers, resolving self-corrections, and formatting numbers/dates."
+          )
+        : T(
+            "逐字原话（默认）：忠实保留原话并实时显示字幕，支持 88 语种、自定义热词与 AI Studio 免费额度。",
+            "Verbatim (default): faithful word-for-word live captions across 88 languages with custom vocabulary & AI Studio free tier."
+          );
+    hintEl.innerHTML = `<code>${escapeHtml(m)}</code> · ${escapeHtml(desc)}`;
+  }
+}
+
+function paintDeepgramMode(modelName) {
+  const m = (modelName || "nova-3").trim();
+  document.querySelectorAll("#deepgramModeChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.deepgramModel === m);
+  });
+  const hintEl = $("deepgramModeHint");
+  if (hintEl) {
+    const desc =
+      m.toLowerCase().startsWith("nova-2")
+        ? T(
+            "Nova-2 通用版：老一代稳定流式模型，支持关键词加权（keywords）。",
+            "Nova-2 general: proven previous-gen streaming model with keyword boosting."
+          )
+        : T(
+            "海外实时流式标杆（默认推荐）：超低延迟实时字幕，原生支持中英等多语种混说与 keyterm 热词。",
+            "Recommended overseas streaming ASR: ultra-low latency live captions with multilingual code-switching & keyterm boosting."
+          );
+    hintEl.innerHTML = `<code>${escapeHtml(m)}</code> · ${escapeHtml(desc)}`;
+  }
+}
+
+function paintOpenAiPreset(baseUrl) {
+  const b = (baseUrl || "").trim().toLowerCase();
+  const active = b.includes("api.groq.com")
+    ? "groq"
+    : b.includes("api.openai.com")
+      ? "openai"
+      : b.includes("127.0.0.1") || b.includes("localhost")
+        ? "local"
+        : "";
+  document.querySelectorAll("#openaiPresetChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.openaiPreset === active);
+  });
+}
+
+function paintDoubaoMode(endpoint) {
+  const ep = (endpoint || "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async").trim();
+  document.querySelectorAll("#doubaoModeChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.doubaoEndpoint === ep);
+  });
+  const hintEl = $("doubaoModeHint");
+  if (hintEl) {
+    const slug = ep.split("/").pop() || ep;
+    let desc;
+    if (ep.includes("bigmodel_nostream")) {
+      desc = T(
+        "流式输入高精度整句：说话期间不显示实时字幕，松手后直接输出最高精度的完整句子。",
+        "High-accuracy utterance mode: no live captions while speaking; returns the highest-accuracy final sentence on release."
+      );
+    } else {
+      desc = T(
+        "双向流式优化版（默认推荐）：边说边出实时字幕，支持双遍修正，首字延迟最低、响应最跟手。",
+        "Optimized bidirectional streaming (Recommended): live captions with dual-pass refinement and lowest latency."
+      );
+    }
+    hintEl.innerHTML = `<code>${escapeHtml(slug)}</code> · ${escapeHtml(desc)}`;
+  }
+}
+
+function paintQwenMode(modelName) {
+  const m = (modelName || "qwen-audio-3.1-asr-flash-message").trim();
+  document.querySelectorAll("#qwenModeChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.qwenModel === m);
+  });
+  const hintEl = $("qwenModeHint");
+  if (hintEl) {
+    let desc;
+    if (m.includes("message")) {
+      desc = T(
+        "官方专为语音输入与短口语优化（默认推荐，5 分钟内）：默认不显示实时字幕（可在高级选项中开启），松手后 1~2 秒直接返回完整句子，断句更贴合打字。",
+        "Recommended for voice input & short messages (<5 min): live captions are off by default (enable in Advanced); returns the complete sentence ~1–2s after release."
+      );
+    } else if (m.includes("3.1")) {
+      desc = T(
+        "3.1 代实时流式：边说边出实时字幕，松手极速上屏（按 Token 计费）。",
+        "Qwen 3.1 streaming: live captions while speaking with fast release-to-insert latency (token-based billing)."
+      );
+    } else {
+      desc = T(
+        "第四代实时流式：153 语种与多方言精度升级，边说边出实时字幕，按音频秒计费（¥0.00025/秒，末尾静音不计费）。",
+        "4th-gen streaming: upgraded accuracy across 153 languages & dialects, live captions, billed per audio second."
+      );
+    }
+    hintEl.innerHTML = `<code>${escapeHtml(m)}</code> · ${escapeHtml(desc)}`;
+  }
 }
 
 function allAiPresets() {
@@ -201,11 +368,68 @@ function presetLabelOf(id) {
   return "";
 }
 
+function paintAiTriggerMode(cfg) {
+  const ai = cfg || {};
+  const kbOn = ai.keyboard_enabled !== false;
+  const m = ai.trigger_mode === "shared" ? "shared" : "dedicated";
+  const pm = ai.press_mode === "toggle" || ai.press_mode === "hybrid" ? ai.press_mode : "hold";
+
+  const kbCheck = $("aiKeyboardEnabled");
+  if (kbCheck) kbCheck.checked = kbOn;
+  const periHint = $("aiPeripheralOnlyHint");
+  if (periHint) periHint.hidden = kbOn;
+  const kbWrap = $("aiKeyboardConfigWrap");
+  if (kbWrap) kbWrap.hidden = !kbOn;
+
+  document.querySelectorAll("#aiTriggerModeChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.aiTriggerMode === m);
+  });
+  const dedWrap = $("aiDedicatedWrap");
+  if (dedWrap) dedWrap.hidden = m !== "dedicated";
+
+  document.querySelectorAll("#aiPressModeChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.aiPressMode === pm);
+  });
+
+  const hint = $("aiTriggerHint");
+  if (hint) {
+    const primaryKey = KN((state && state.runtime && state.runtime.hotkey_name) || "右 Alt");
+    if (m === "shared") {
+      const primaryKbOn = !(state && state.config && state.config.hotkey_enabled === false);
+      hint.textContent = primaryKbOn
+        ? T(
+            `已合并到主触发键（当前：${primaryKey}），不再占用右 Ctrl；按键手感自动跟随「触发与录音」中的触发模式，硬件控制器「声波键」仍保持纯语音输入（失败或超时自动回退原文）。`,
+            `Merged into primary key (${primaryKey}), releasing Right Ctrl. Press feel follows Trigger & Mic; Hardware Deck's waveform key stays pure voice input (falls back to raw text on error).`
+          )
+        : T(
+            "你当前在「触发与录音」关闭了键盘触发键（仅外设模式），需重新启用键盘触发键后才会通过键盘触发 AI 整理；硬件「AI 键」与手机端仍可正常触发。",
+            "Primary keyboard trigger key is disabled (peripherals-only mode). Re-enable it under Trigger & Mic to trigger AI Polish via keyboard; Hardware Deck AI key and Phone Mic still work."
+          );
+    } else if (pm === "toggle") {
+      hint.textContent = T(
+        "独立 AI 键采用「仅点击开关」：按一下开始录音，再按一下结束并经大模型整理上屏（失败或超时自动回退原文，录音中按 Esc 取消）。",
+        "Dedicated AI key uses Click to Toggle: press once to start, press again to stop and polish (falls back to raw text on error; Esc cancels)."
+      );
+    } else if (pm === "hybrid") {
+      hint.textContent = T(
+        "独立 AI 键采用「混合模式」：长按说话松开整理，轻点锁定再按结束（轻点阈值沿用「触发与录音」设置，失败或超时自动回退原文）。",
+        "Dedicated AI key uses Hybrid mode: hold to talk & polish, quick tap to lock (reuses tap threshold from Trigger & Mic; falls back to raw text on error)."
+      );
+    } else {
+      hint.textContent = T(
+        "独立 AI 键采用「仅按住说话」：按住说话、松开自动经大模型整理上屏（短于 250 ms 误碰自动忽略，失败或超时自动回退原文）。",
+        "Dedicated AI key uses Hold to Talk: hold to speak and release to polish (taps under 250 ms are ignored; falls back to raw text on error)."
+      );
+    }
+  }
+}
+
 function paintAi(ai) {
   const cfg = ai || {};
   cfg.custom_presets = Array.isArray(cfg.custom_presets) ? cfg.custom_presets : [];
   $("aiEnabled").checked = !!cfg.enabled;
   $("aiHotkeyName").textContent = KN((state.runtime && state.runtime.ai_hotkey_name) || "右 Ctrl");
+  paintAiTriggerMode(cfg);
 
   const provider = cfg.provider === "openai" ? "openai" : "deepseek";
   document.querySelectorAll("#aiProviderChips button").forEach((btn) => {
@@ -265,8 +489,10 @@ function paint() {
   paintAsr(cfg.asr);
   paintAi(cfg.ai);
 
+  $("hotkeyEnabled").checked = cfg.hotkey_enabled !== false;
   $("hotkeyName").textContent = KN(rt.hotkey_name);
-  $("hotkeyState").textContent = T("触发键 ", "Hotkey: ") + KN(rt.hotkey_name);
+  paintPrimaryHotkeyState(cfg.hotkey_enabled !== false);
+  paintTriggerMode(cfg.trigger_mode);
   $("tapThreshold").value = cfg.tap_threshold_ms;
   $("tapValue").textContent = cfg.tap_threshold_ms + " ms";
   $("removePeriod").checked = !!cfg.remove_trailing_period;
@@ -338,9 +564,16 @@ function paint() {
     ? `电脑局域网地址：${pairing.host}:${pairing.port}（也可通过 mDNS 自动发现）`
     : "没有找到局域网地址，手机可能只能靠扫码里的 IP 连接。";
 
+  paintHardware();
+
+  const net = cfg.network || {};
+  $("netProxyEnabled").checked = !!net.proxy_enabled;
+  $("netProxyUrl").value = net.proxy_url || "";
+  paintProxyType(net.proxy_type || "http");
+
   $("historyLimit").value = cfg.history_limit;
-  const retention = cfg.history_retention_days ?? 7;
-  $("historyRetention").value = [0, 7, 30].includes(retention) ? String(retention) : "7";
+  const retention = cfg.history_retention_days ?? 30;
+  $("historyRetention").value = [0, 7, 30].includes(retention) ? String(retention) : "30";
   paintHistory();
 
   $("verText").textContent = "TapSay " + rt.version;
@@ -375,6 +608,231 @@ function escapeAttr(text) {
   return escapeHtml(text);
 }
 
+function ensureHwConfig() {
+  if (!state.config.hardware) {
+    state.config.hardware = {
+      enabled: true,
+      invert_knob: false,
+      led_enabled: true,
+      swap_rgb_rg: true,
+      led_brightness: 35,
+      key1: { kind: "retype_last", param: "" },
+      key2: { kind: "ai_speak", param: "" },
+      key3: { kind: "speak", param: "" },
+      knob_press: { kind: "key", param: "Enter" },
+      knob_cw: { kind: "volume_up", param: "" },
+      knob_ccw: { kind: "volume_down", param: "" },
+    };
+  }
+  return state.config.hardware;
+}
+
+const HW_SLOTS = [
+  { key: "knob_press", group: "knob", zh: "旋钮向下按压", en: "Knob Press", subZh: "GP8 · 旋钮开关", subEn: "GP8 · Encoder SW", allowHold: true },
+  { key: "knob_cw", group: "knob", zh: "旋钮顺时针旋转", en: "Knob Clockwise", subZh: "每转一格触发", subEn: "Per detent step", allowHold: false },
+  { key: "knob_ccw", group: "knob", zh: "旋钮逆时针旋转", en: "Knob Counter-CW", subZh: "每转一格触发", subEn: "Per detent step", allowHold: false },
+  { key: "key1", group: "keys", zh: "圆形键 · 按键 1", en: "Circle Key · Key 1", subZh: "GP2 · 顶部", subEn: "GP2 · Top", allowHold: true },
+  { key: "key2", group: "keys", zh: "AI 键 · 按键 2", en: "AI Key · Key 2", subZh: "GP3 · 中间", subEn: "GP3 · Middle", allowHold: true },
+  { key: "key3", group: "keys", zh: "声波键 · 按键 3", en: "Wave Key · Key 3", subZh: "GP4 · 底端", subEn: "GP4 · Bottom", allowHold: true },
+];
+
+const HW_ACTIONS = [
+  { id: "speak", zh: "语音输入", en: "Voice Input", holdOnly: true },
+  { id: "ai_speak", zh: "语音输入 + AI 整理", en: "Voice Input + AI Polish", holdOnly: true },
+  { id: "toggle_ai", zh: "开关 AI 整理", en: "Toggle AI Polish" },
+  { id: "cycle_ai_next", zh: "切换下一个 AI 风格", en: "Next AI Style" },
+  { id: "cycle_ai_prev", zh: "切换上一个 AI 风格", en: "Previous AI Style" },
+  { id: "retype_last", zh: "重新上屏最近一条", en: "Re-insert Last Transcript" },
+  { id: "volume_up", zh: "系统音量 +", en: "Volume Up" },
+  { id: "volume_down", zh: "系统音量 -", en: "Volume Down" },
+  { id: "volume_mute", zh: "系统静音 / 取消静音", en: "Mute / Unmute" },
+  { id: "media_play_pause", zh: "媒体 播放 / 暂停", en: "Media Play / Pause" },
+  { id: "media_next", zh: "媒体 下一曲", en: "Media Next Track" },
+  { id: "media_prev", zh: "媒体 上一曲", en: "Media Previous Track" },
+  { id: "scroll_up", zh: "页面向上滚动", en: "Scroll Up" },
+  { id: "scroll_down", zh: "页面向下滚动", en: "Scroll Down" },
+  { id: "key", zh: "发送按键 / 组合快捷键", en: "Send Key / Shortcut", param: "key" },
+  { id: "launch_app", zh: "启动软件 / 打开网址", en: "Launch App / Open URL", param: "app" },
+  { id: "none", zh: "无动作", en: "Disabled" },
+];
+
+function paintHardwareStatus(hwRt) {
+  const badge = $("hwConnBadge");
+  const text = $("hwConnText");
+  const meta = $("hwDevMeta");
+  if (!badge) return;
+  const connected = !!(hwRt && hwRt.connected);
+  badge.classList.toggle("on", connected);
+  if (connected) {
+    text.textContent = T("已连接", "Connected");
+    const vid = Number(hwRt.vid || 0).toString(16).toUpperCase().padStart(4, "0");
+    const pid = Number(hwRt.pid || 0).toString(16).toUpperCase().padStart(4, "0");
+    meta.textContent = `VID ${vid} · PID ${pid} · USB Vendor HID`;
+  } else {
+    text.textContent = T("未检测到控制器", "Controller Not Detected");
+    meta.textContent = T("插上 USB-C 线后自动连接", "Connects automatically via USB-C");
+  }
+}
+
+function hwActionShortLabel(act) {
+  if (!act || !act.kind || act.kind === "none") return T("未绑定", "Unassigned");
+  switch (act.kind) {
+    case "speak":
+      return T("语音输入", "Voice Input");
+    case "ai_speak":
+      return T("语音输入 + AI 整理", "Voice Input + AI Polish");
+    case "toggle_ai":
+      return T("开关 AI 整理", "Toggle AI");
+    case "cycle_ai_next":
+      return T("下个 AI 风格", "Next AI Style");
+    case "cycle_ai_prev":
+      return T("上个 AI 风格", "Prev AI Style");
+    case "retype_last":
+      return T("重新上屏", "Re-insert Last");
+    case "volume_up":
+      return T("音量 +", "Vol +");
+    case "volume_down":
+      return T("音量 -", "Vol -");
+    case "volume_mute":
+      return T("静音切换", "Mute");
+    case "media_play_pause":
+      return T("播放 / 暂停", "Play / Pause");
+    case "media_next":
+      return T("下一曲", "Next Track");
+    case "media_prev":
+      return T("上一曲", "Prev Track");
+    case "scroll_up":
+      return T("向上滚动", "Scroll Up");
+    case "scroll_down":
+      return T("向下滚动", "Scroll Down");
+    case "key":
+      return (act.param || "").trim() || T("快捷键", "Shortcut");
+    case "launch_app": {
+      const raw = (act.param || "").trim();
+      if (!raw) return T("启动软件", "Launch App");
+      if (/^https?:\/\//i.test(raw)) return raw.replace(/^https?:\/\//i, "").split("/")[0];
+      const base = raw.split(/[\\/]/).pop() || raw;
+      return base.replace(/\.exe$/i, "");
+    }
+    default:
+      return T("未绑定", "Unassigned");
+  }
+}
+
+function hwKnobSpinSummary(cw, ccw) {
+  const a = cw?.kind || "none";
+  const b = ccw?.kind || "none";
+  if ((a === "volume_up" && b === "volume_down") || (a === "volume_down" && b === "volume_up")) {
+    return T("系统音量 ±", "System Volume ±");
+  }
+  if ((a === "scroll_up" && b === "scroll_down") || (a === "scroll_down" && b === "scroll_up")) {
+    return T("页面滚动 ↑↓", "Page Scroll ↑↓");
+  }
+  if ((a === "cycle_ai_next" && b === "cycle_ai_prev") || (a === "cycle_ai_prev" && b === "cycle_ai_next")) {
+    return T("切换 AI 风格", "Cycle AI Style");
+  }
+  if ((a === "media_next" && b === "media_prev") || (a === "media_prev" && b === "media_next")) {
+    return T("切歌 ⏮⏭", "Prev / Next Track");
+  }
+  if (a === "none" && b === "none") return T("未绑定", "Unassigned");
+  return `${hwActionShortLabel(cw)} / ${hwActionShortLabel(ccw)}`;
+}
+
+function paintHardwareCallouts(hw) {
+  const setText = (id, text) => {
+    const el = $(id);
+    if (el) el.textContent = text;
+  };
+  setText("hwCallKnobSpinVal", hwKnobSpinSummary(hw.knob_cw, hw.knob_ccw));
+  setText("hwCallKnobPressVal", hwActionShortLabel(hw.knob_press));
+  setText("hwCallK1Val", hwActionShortLabel(hw.key1));
+  setText("hwCallK2Val", hwActionShortLabel(hw.key2));
+  setText("hwCallK3Val", hwActionShortLabel(hw.key3));
+}
+
+function paintHardwareTriggerMode(mode) {
+  const m = mode === "toggle" || mode === "hybrid" ? mode : "hold";
+  document.querySelectorAll("#hwTriggerModeChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.hwTriggerMode === m);
+  });
+  const hint = $("hwTriggerModeHint");
+  if (hint) {
+    if (m === "toggle") {
+      hint.textContent = T(
+        "硬件「语音输入 / AI 整理」实体键采用「仅点击开关」：按一下开始录音，再按一下结束上屏，与键盘触发模式相互独立。",
+        "Hardware voice/AI buttons use Click to Toggle: press once to start, press again to stop — independent of keyboard mode."
+      );
+    } else if (m === "hybrid") {
+      hint.textContent = T(
+        "硬件「语音输入 / AI 整理」实体键采用「混合模式」：长按说话松开上屏，轻点锁定再按结束，与键盘触发模式相互独立。",
+        "Hardware voice/AI buttons use Hybrid mode: hold to talk, quick tap to lock — independent of keyboard mode."
+      );
+    } else {
+      hint.textContent = T(
+        "硬件「语音输入 / AI 整理」实体键采用「仅按住说话」：按住说话、松开立刻上屏（短于 250 ms 误碰自动忽略），与键盘触发模式相互独立。",
+        "Hardware voice/AI buttons use Hold to Talk: hold to speak and release to insert (<250 ms bumps ignored) — independent of keyboard mode."
+      );
+    }
+  }
+}
+
+function paintHardware() {
+  const hw = ensureHwConfig();
+  paintHardwareStatus(state.hardware || {});
+  paintHardwareCallouts(hw);
+  paintHardwareTriggerMode(hw.trigger_mode || "hold");
+  $("hwEnabled").checked = !!hw.enabled;
+  $("hwInvertKnob").checked = !!hw.invert_knob;
+  $("hwLedEnabled").checked = !!hw.led_enabled;
+  $("hwSwapRg").checked = !!hw.swap_rgb_rg;
+  const br = Number(hw.led_brightness ?? 35);
+  $("hwLedBrightness").value = String(br);
+  $("hwLedBrightnessVal").textContent = br + "%";
+
+  const list = $("hwMapList");
+  let lastGroup = "";
+  list.innerHTML = HW_SLOTS.map((slot) => {
+    const act = hw[slot.key] || { kind: "none", param: "" };
+    const opts = HW_ACTIONS.filter((a) => slot.allowHold || !a.holdOnly)
+      .map(
+        (a) =>
+          `<option value="${a.id}"${a.id === act.kind ? " selected" : ""}>${escapeHtml(T(a.zh, a.en))}</option>`
+      )
+      .join("");
+    let paramHtml = "";
+    if (act.kind === "key") {
+      paramHtml = `
+        <input type="text" data-hw-param="${slot.key}" value="${escapeAttr(act.param || "")}" spellcheck="false" placeholder="${escapeAttr(T("如 Enter / Win+D / Ctrl+Shift+V", "e.g. Enter / Win+D / Ctrl+Shift+V"))}" />
+        <button type="button" class="ghost sm" data-hw-rec="${slot.key}">${T("录入", "Record")}</button>
+      `;
+    } else if (act.kind === "launch_app") {
+      paramHtml = `
+        <input type="text" data-hw-param="${slot.key}" value="${escapeAttr(act.param || "")}" spellcheck="false" placeholder="${escapeAttr(T("软件路径或 https:// 网址", "Executable path or https:// URL"))}" />
+        <button type="button" class="ghost sm" data-hw-browse="${slot.key}">${T("浏览…", "Browse…")}</button>
+      `;
+    }
+    let groupHdr = "";
+    if (slot.group !== lastGroup) {
+      lastGroup = slot.group;
+      const gTitle =
+        slot.group === "knob"
+          ? T("旋钮（顶部）", "Rotary Knob (Top)")
+          : T("三颗机械按键（从上到下）", "Mechanical Keys (Top to Bottom)");
+      groupHdr = `<div class="hw-map-group-title">${escapeHtml(gTitle)}</div>`;
+    }
+    return `${groupHdr}
+      <div class="hw-map-row" data-hw-row="${slot.key}">
+        <div class="hw-map-label">
+          <span>${escapeHtml(T(slot.zh, slot.en))}</span>
+          <small>${escapeHtml(T(slot.subZh, slot.subEn))}</small>
+        </div>
+        <select data-hw-kind="${slot.key}">${opts}</select>
+        <div class="hw-map-param">${paramHtml}</div>
+      </div>
+    `;
+  }).join("");
+}
+
 function paintHotwords() {
   const words = state.config.hotwords || [];
   const box = $("hotwords");
@@ -394,6 +852,13 @@ const expandedHistory = new Set();
 
 function paintHistory() {
   const items = state.history || [];
+  const countEl = $("historyCount");
+  if (countEl) {
+    countEl.textContent = T(
+      `共 ${items.length} 条`,
+      items.length === 1 ? "1 item" : `${items.length} items`
+    );
+  }
   const box = $("historyList");
   if (!items.length) {
     expandedHistory.clear();
@@ -503,19 +968,121 @@ function onToggle(id, apply) {
 
 onInput("doubaoKey", (v) => (state.config.asr.doubao.api_key = v.trim()));
 onInput("doubaoResource", (v) => (state.config.asr.doubao.resource_id = v.trim()));
-onInput("doubaoEndpoint", (v) => (state.config.asr.doubao.endpoint = v.trim()));
+onInput("doubaoEndpoint", (v) => {
+  state.config.asr.doubao.endpoint = v.trim();
+  paintDoubaoMode(v.trim());
+});
+onToggle("doubaoEnableNonstream", (v) => (state.config.asr.doubao.enable_nonstream = v));
+onToggle("doubaoEnableDdc", (v) => (state.config.asr.doubao.enable_ddc = v));
+document.querySelectorAll("#doubaoModeChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const ep = btn.dataset.doubaoEndpoint;
+    state.config.asr.doubao.endpoint = ep;
+    $("doubaoEndpoint").value = ep;
+    paintDoubaoMode(ep);
+    const testOut = $("asrTestResult");
+    if (testOut) {
+      testOut.hidden = true;
+      testOut.textContent = "";
+    }
+    markDirty();
+  });
+});
 onInput("qwenKey", (v) => (state.config.asr.qwen.api_key = v.trim()));
 onInput("qwenWorkspace", (v) => (state.config.asr.qwen.workspace = v.trim()));
 onInput("qwenRegion", (v) => (state.config.asr.qwen.region = v.trim()));
-onInput("qwenModel", (v) => (state.config.asr.qwen.model = v.trim()));
+onInput("qwenModel", (v) => {
+  state.config.asr.qwen.model = v.trim();
+  paintQwenMode(v.trim());
+});
+document.querySelectorAll("#qwenModeChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const model = btn.dataset.qwenModel;
+    state.config.asr.qwen.model = model;
+    $("qwenModel").value = model;
+    paintQwenMode(model);
+    const testOut = $("asrTestResult");
+    if (testOut) {
+      testOut.hidden = true;
+      testOut.textContent = "";
+    }
+    markDirty();
+  });
+});
 onInput("qwenLanguage", (v) => (state.config.asr.qwen.language = v.trim()));
 onInput("qwenVad", (v) => (state.config.asr.qwen.vad_model = v.trim()));
 onInput("qwenSilence", (v) => (state.config.asr.qwen.max_sentence_silence = Number(v) || 800));
 onToggle("qwenKeepDialect", (v) => (state.config.asr.qwen.keep_dialect = v));
-onInput("openaiBase", (v) => (state.config.asr.openai.base_url = v.trim()));
+onToggle("qwenDisfluencyRemoval", (v) => (state.config.asr.qwen.disfluency_removal = v));
+onToggle("qwenIntermediateResult", (v) => (state.config.asr.qwen.intermediate_result = v));
+onInput("geminiKey", (v) => (state.config.asr.gemini.api_key = v.trim()));
+onInput("geminiModel", (v) => {
+  state.config.asr.gemini.model = v.trim();
+  paintGeminiMode(state.config.asr.gemini.mode, v.trim());
+});
+onInput("geminiLanguage", (v) => (state.config.asr.gemini.language = v.trim()));
+onInput("geminiEndpoint", (v) => (state.config.asr.gemini.endpoint = v.trim()));
+document.querySelectorAll("#geminiModeChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const mode = btn.dataset.geminiMode;
+    state.config.asr.gemini.mode = mode;
+    paintGeminiMode(mode, state.config.asr.gemini.model);
+    const testOut = $("asrTestResult");
+    if (testOut) {
+      testOut.hidden = true;
+      testOut.textContent = "";
+    }
+    markDirty();
+  });
+});
+
+onInput("deepgramKey", (v) => (state.config.asr.deepgram.api_key = v.trim()));
+onInput("deepgramModel", (v) => {
+  state.config.asr.deepgram.model = v.trim();
+  paintDeepgramMode(v.trim());
+});
+onInput("deepgramLanguage", (v) => (state.config.asr.deepgram.language = v.trim()));
+onToggle("deepgramSmartFormat", (v) => (state.config.asr.deepgram.smart_format = v));
+onInput("deepgramEndpoint", (v) => (state.config.asr.deepgram.endpoint = v.trim()));
+document.querySelectorAll("#deepgramModeChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const model = btn.dataset.deepgramModel;
+    state.config.asr.deepgram.model = model;
+    $("deepgramModel").value = model;
+    paintDeepgramMode(model);
+    const testOut = $("asrTestResult");
+    if (testOut) {
+      testOut.hidden = true;
+      testOut.textContent = "";
+    }
+    markDirty();
+  });
+});
+
+onInput("openaiBase", (v) => {
+  state.config.asr.openai.base_url = v.trim();
+  paintOpenAiPreset(v.trim());
+});
 onInput("openaiKey", (v) => (state.config.asr.openai.api_key = v.trim()));
 onInput("openaiModel", (v) => (state.config.asr.openai.model = v.trim()));
 onInput("openaiLanguage", (v) => (state.config.asr.openai.language = v.trim()));
+document.querySelectorAll("#openaiPresetChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const base = btn.dataset.openaiBase;
+    const model = btn.dataset.openaiModel;
+    state.config.asr.openai.base_url = base;
+    state.config.asr.openai.model = model;
+    $("openaiBase").value = base;
+    $("openaiModel").value = model;
+    paintOpenAiPreset(base);
+    const testOut = $("asrTestResult");
+    if (testOut) {
+      testOut.hidden = true;
+      testOut.textContent = "";
+    }
+    markDirty();
+  });
+});
 
 document.querySelectorAll("#providerChips button").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -525,8 +1092,9 @@ document.querySelectorAll("#providerChips button").forEach((btn) => {
   });
 });
 
-document.querySelectorAll(".linkbtn").forEach((btn) => {
+document.querySelectorAll("[data-url]").forEach((btn) => {
   btn.addEventListener("click", () => {
+    if (!btn.dataset.url) return;
     invoke("open_url", { url: btn.dataset.url }).catch((error) => toast(String(error), "err"));
   });
 });
@@ -541,6 +1109,63 @@ document.querySelectorAll(".secret .reveal").forEach((btn) => {
     btn.classList.toggle("on", show);
     btn.title = show ? "隐藏" : "显示明文";
     btn.setAttribute("aria-label", btn.title);
+  });
+});
+
+function paintPrimaryHotkeyState(enabled) {
+  const on = enabled !== false;
+  const wrap = $("primaryHotkeyWrap");
+  if (wrap) wrap.hidden = !on;
+  const hint = $("peripheralOnlyHint");
+  if (hint) hint.hidden = on;
+  const keyName = KN((state && state.runtime && state.runtime.hotkey_name) || "右 Alt");
+  $("hotkeyState").textContent = on
+    ? T("触发键 ", "Hotkey: ") + keyName
+    : T("仅外设触发", "Peripherals Only");
+  if (state && state.config && state.config.ai) {
+    paintAiTriggerMode(state.config.ai);
+  }
+}
+
+onToggle("hotkeyEnabled", (v) => {
+  state.config.hotkey_enabled = v;
+  paintPrimaryHotkeyState(v);
+});
+
+function paintTriggerMode(mode) {
+  const m = mode === "toggle" || mode === "hybrid" ? mode : "hold";
+  document.querySelectorAll("#triggerModeChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.triggerMode === m);
+  });
+  const wrap = $("tapThresholdWrap");
+  if (wrap) wrap.hidden = m !== "hybrid";
+  const hint = $("triggerModeHint");
+  if (hint) {
+    if (m === "toggle") {
+      hint.textContent = T(
+        "按一下开始录音（松手继续录），再按一下结束并上屏。录音中按 Esc 取消。",
+        "Press once to start recording (release freely), press again to stop and insert. Esc cancels."
+      );
+    } else if (m === "hybrid") {
+      hint.textContent = T(
+        "按住说话，松开上屏；轻点一下锁定录音，再按一次结束。录音中按 Esc 取消。",
+        "Hold to speak and release to insert; quick tap locks recording until pressed again. Esc cancels."
+      );
+    } else {
+      hint.textContent = T(
+        "按住开始说话，松开立刻上屏，不会误触锁定（短于 250 ms 的误碰会自动静默忽略）。录音中按 Esc 取消。",
+        "Hold to speak and release to insert, never locking by mistake (accidental taps under 250 ms are silently ignored). Esc cancels."
+      );
+    }
+  }
+}
+
+document.querySelectorAll("#triggerModeChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const mode = btn.dataset.triggerMode;
+    state.config.trigger_mode = mode;
+    paintTriggerMode(mode);
+    markDirty();
   });
 });
 
@@ -671,10 +1296,80 @@ $("micSelect").addEventListener("change", () => {
 });
 
 let micTesting = false;
+let micCurrentPct = 0;
+let micPeakPct = 0;
+let micPeakHoldUntil = 0;
+let micPeakTimer = null;
+
+function renderMicPeak(pct) {
+  const peakEl = $("micMeterPeak");
+  if (!peakEl) return;
+  if (pct <= 1) {
+    peakEl.className = "mic-meter-peak";
+    peakEl.style.setProperty("--vu-peak", "0%");
+    return;
+  }
+  const clamped = Math.min(98, pct);
+  peakEl.style.setProperty("--vu-peak", clamped + "%");
+  let cls = "mic-meter-peak visible";
+  if (pct >= 85) cls += " clip";
+  else if (pct >= 68) cls += " warn";
+  peakEl.className = cls;
+}
+
+function resetMicMeter() {
+  micCurrentPct = 0;
+  micPeakPct = 0;
+  micPeakHoldUntil = 0;
+  if (micPeakTimer) {
+    clearInterval(micPeakTimer);
+    micPeakTimer = null;
+  }
+  const fill = $("micMeterFill");
+  if (fill) fill.style.setProperty("--vu-pct", "0%");
+  renderMicPeak(0);
+}
+
+function setMicLevelPct(pct) {
+  micCurrentPct = pct;
+  const fill = $("micMeterFill");
+  if (fill) fill.style.setProperty("--vu-pct", pct + "%");
+  if (pct >= micPeakPct && pct > 0) {
+    micPeakPct = pct;
+    micPeakHoldUntil = Date.now() + 450;
+    renderMicPeak(micPeakPct);
+  }
+  if (!micPeakTimer && micPeakPct > 0) {
+    micPeakTimer = setInterval(() => {
+      if (!micTesting) {
+        clearInterval(micPeakTimer);
+        micPeakTimer = null;
+        return;
+      }
+      if (Date.now() > micPeakHoldUntil && micPeakPct > micCurrentPct) {
+        micPeakPct = Math.max(micCurrentPct, micPeakPct - 3.5);
+        renderMicPeak(micPeakPct);
+        if (micPeakPct <= 0) {
+          clearInterval(micPeakTimer);
+          micPeakTimer = null;
+        }
+      }
+    }, 50);
+  }
+}
+
+/** Map linear RMS [0..1] to studio dBFS percentage (-54 dB -> 0%, -3 dB -> 100%). */
+function rmsToVuPct(level) {
+  const lv = Math.max(0, Math.min(1, Number(level) || 0));
+  if (lv <= 0.002) return 0; // <= -54 dBFS noise floor
+  const db = 20 * Math.log10(lv);
+  return Math.max(0, Math.min(100, Math.round(((db + 54) / 51) * 100)));
+}
+
 async function stopMicTest(hintText) {
   micTesting = false;
-  $("btnMicTest").textContent = "测试麦克风";
-  $("micMeterFill").style.width = "0%";
+  $("btnMicTest").textContent = T("测试麦克风", "Test Mic");
+  resetMicMeter();
   if (hintText !== undefined) {
     $("micTestHint").textContent = hintText;
     $("micTestHint").className = "help";
@@ -686,19 +1381,19 @@ async function stopMicTest(hintText) {
 
 $("btnMicTest").addEventListener("click", async () => {
   if (micTesting) {
-    await stopMicTest("已停止测试");
+    await stopMicTest(T("已停止测试", "Mic test stopped"));
     return;
   }
   micTesting = true;
-  $("btnMicTest").textContent = "停止测试";
-  $("micTestHint").textContent = "正在监听麦克风，请说话（30 秒后自动停止）…";
+  $("btnMicTest").textContent = T("停止测试", "Stop Test");
+  $("micTestHint").textContent = T("正在监听麦克风，请说话（30 秒后自动停止）…", "Listening — speak into your mic (auto-stops after 30s)…");
   $("micTestHint").className = "help";
   try {
     await invoke("start_mic_test", { device: $("micSelect").value || "" });
   } catch (error) {
     micTesting = false;
-    $("btnMicTest").textContent = "测试麦克风";
-    $("micMeterFill").style.width = "0%";
+    $("btnMicTest").textContent = T("测试麦克风", "Test Mic");
+    resetMicMeter();
     $("micTestHint").textContent = String(error);
     $("micTestHint").className = "help error";
   }
@@ -708,39 +1403,123 @@ api.event.listen("tapsay://mic-level", (event) => {
   const payload = event.payload || {};
   if (payload.error) {
     micTesting = false;
-    $("btnMicTest").textContent = "测试麦克风";
-    $("micMeterFill").style.width = "0%";
-    $("micTestHint").textContent = "麦克风错误：" + payload.error;
+    $("btnMicTest").textContent = T("测试麦克风", "Test Mic");
+    resetMicMeter();
+    $("micTestHint").textContent = T("麦克风错误：", "Mic error: ") + payload.error;
     $("micTestHint").className = "help error";
     return;
   }
   if (payload.stopped) {
     micTesting = false;
-    $("btnMicTest").textContent = "测试麦克风";
-    $("micMeterFill").style.width = "0%";
-    $("micTestHint").textContent = "测试已自动结束";
+    $("btnMicTest").textContent = T("测试麦克风", "Test Mic");
+    resetMicMeter();
+    $("micTestHint").textContent = T("测试已自动结束", "Mic test ended");
     $("micTestHint").className = "help";
     return;
   }
   if (!micTesting) return;
-  const lv = Math.max(0, Math.min(1, Number(payload.level) || 0));
-  const pct = Math.min(100, Math.round(Math.pow(lv, 0.55) * 100));
-  $("micMeterFill").style.width = pct + "%";
+  setMicLevelPct(rmsToVuPct(payload.level));
+});
+
+function paintProxyType(type) {
+  const t = (type || "http").toLowerCase() === "socks5" ? "socks5" : "http";
+  document.querySelectorAll("#netProxyTypeChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.proxyType === t);
+  });
+  const inp = $("netProxyUrl");
+  if (inp) {
+    inp.placeholder =
+      t === "socks5"
+        ? T("127.0.0.1:1080（或 socks5://127.0.0.1:1080）", "127.0.0.1:1080 (or socks5://127.0.0.1:1080)")
+        : T("127.0.0.1:7890（或 http://127.0.0.1:7890）", "127.0.0.1:7890 (or http://127.0.0.1:7890)");
+  }
+}
+
+document.querySelectorAll("#netProxyTypeChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const t = btn.dataset.proxyType;
+    state.config.network = state.config.network || { proxy_enabled: false, proxy_type: "http", proxy_url: "" };
+    state.config.network.proxy_type = t;
+    const raw = ($("netProxyUrl").value || "").trim();
+    if (t === "socks5" && /^https?:\/\//i.test(raw)) {
+      const swapped = raw.replace(/^https?:\/\//i, "socks5://");
+      $("netProxyUrl").value = swapped;
+      state.config.network.proxy_url = swapped;
+    } else if (t === "http" && /^socks5h?:\/\//i.test(raw)) {
+      const swapped = raw.replace(/^socks5h?:\/\//i, "http://");
+      $("netProxyUrl").value = swapped;
+      state.config.network.proxy_url = swapped;
+    }
+    paintProxyType(t);
+    const out = $("proxyTestResult");
+    if (out) {
+      out.hidden = true;
+      out.textContent = "";
+    }
+    markDirty();
+  });
+});
+
+onToggle("netProxyEnabled", (v) => {
+  state.config.network = state.config.network || { proxy_enabled: false, proxy_type: "http", proxy_url: "" };
+  state.config.network.proxy_enabled = v;
+});
+onInput("netProxyUrl", (v) => {
+  const trimmed = v.trim();
+  state.config.network = state.config.network || { proxy_enabled: false, proxy_type: "http", proxy_url: "" };
+  state.config.network.proxy_url = trimmed;
+  if (/^socks5h?:\/\//i.test(trimmed)) {
+    state.config.network.proxy_type = "socks5";
+    paintProxyType("socks5");
+  } else if (/^https?:\/\//i.test(trimmed)) {
+    state.config.network.proxy_type = "http";
+    paintProxyType("http");
+  }
+});
+
+$("btnTestProxy").addEventListener("click", async () => {
+  const btn = $("btnTestProxy");
+  const out = $("proxyTestResult");
+  const url = ($("netProxyUrl").value || "").trim();
+  const proxyType = (state && state.config && state.config.network && state.config.network.proxy_type) || "http";
+  if (!url) {
+    out.hidden = false;
+    out.textContent = T("请先填写代理地址", "Enter a proxy URL first");
+    out.className = "help asr-test-msg error";
+    return;
+  }
+  btn.disabled = true;
+  out.hidden = false;
+  out.textContent = T("正在测试代理…", "Testing proxy…");
+  out.className = "help asr-test-msg";
+  try {
+    const res = await invoke("test_proxy", { proxyUrl: url, proxyType });
+    out.textContent = T(`代理可用（${res.ms} ms）`, `Proxy OK (${res.ms} ms)`);
+    out.className = "help asr-test-msg ok";
+  } catch (error) {
+    out.textContent = T("测试失败：", "Failed: ") + error;
+    out.className = "help asr-test-msg error";
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 $("btnTestAsr").addEventListener("click", async () => {
   const btn = $("btnTestAsr");
   const out = $("asrTestResult");
+  const provider = (state && state.config && state.config.asr && state.config.asr.provider) || "doubao";
   btn.disabled = true;
-  out.textContent = "正在连接当前识别服务…";
-  out.className = "help";
+  out.dataset.provider = provider;
+  out.hidden = false;
+  out.textContent = T("正在测试连接…", "Testing…");
+  out.className = "help asr-test-msg";
   try {
-    const res = await invoke("test_asr", { asr: state.config.asr });
-    out.textContent = `连接与鉴权正常（${res.ms} ms）`;
-    out.className = "help";
+    const res = await invoke("test_asr", { asr: state.config.asr, network: state.config.network });
+    out.textContent = T(`连接正常（${res.ms} ms）`, `Connected (${res.ms} ms)`);
+    out.className = "help asr-test-msg ok";
   } catch (error) {
-    out.textContent = "测试失败：" + error;
-    out.className = "help error";
+    out.textContent = T("测试失败：", "Failed: ") + error;
+    out.className = "help asr-test-msg error";
   } finally {
     btn.disabled = false;
   }
@@ -790,7 +1569,7 @@ $("lanAddress").addEventListener("change", () => {
   updateLanHint();
   markDirty();
 });
-onInput("historyLimit", (v) => (state.config.history_limit = Number(v) || 200));
+onInput("historyLimit", (v) => (state.config.history_limit = Number(v) || 500));
 $("historyRetention").addEventListener("change", () => {
   state.config.history_retention_days = Number($("historyRetention").value);
   markDirty();
@@ -822,6 +1601,32 @@ $("hotwords").addEventListener("click", (event) => {
 });
 
 onToggle("aiEnabled", (v) => (state.config.ai.enabled = v));
+onToggle("aiKeyboardEnabled", (v) => {
+  state.config.ai.keyboard_enabled = v;
+  paintAiTriggerMode(state.config.ai);
+});
+document.querySelectorAll("#aiTriggerModeChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.config.ai.trigger_mode = btn.dataset.aiTriggerMode;
+    paintAiTriggerMode(state.config.ai);
+    markDirty();
+  });
+});
+document.querySelectorAll("#aiPressModeChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.config.ai.press_mode = btn.dataset.aiPressMode;
+    paintAiTriggerMode(state.config.ai);
+    markDirty();
+  });
+});
+document.querySelectorAll("#hwTriggerModeChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const hw = ensureHwConfig();
+    hw.trigger_mode = btn.dataset.hwTriggerMode;
+    paintHardwareTriggerMode(hw.trigger_mode);
+    markDirty();
+  });
+});
 onInput("aiDeepseekBase", (v) => (state.config.ai.deepseek.base_url = v.trim()));
 onInput("aiDeepseekKey", (v) => (state.config.ai.deepseek.api_key = v.trim()));
 onInput("aiDeepseekModel", (v) => (state.config.ai.deepseek.model = v.trim()));
@@ -1014,7 +1819,7 @@ $("btnTestAi").addEventListener("click", async () => {
   out.textContent = "正在请求模型测试…";
   out.className = "help";
   try {
-    const res = await invoke("test_ai_polish", { ai: state.config.ai });
+    const res = await invoke("test_ai_polish", { ai: state.config.ai, network: state.config.network });
     out.textContent = `连通成功（${res.ms} ms）：${res.output}`;
     out.className = "help";
   } catch (error) {
@@ -1262,6 +2067,207 @@ api.event.listen("tapsay://ai-hotkey", (event) => {
     $("aiHotkeyName").textContent = payload.name;
     toast("AI 触发键已改为 " + payload.name, "ok");
   }
+});
+
+// ------------------------------------------------------------------ hardware deck UI
+onToggle("hwEnabled", (v) => (ensureHwConfig().enabled = v));
+onToggle("hwInvertKnob", (v) => (ensureHwConfig().invert_knob = v));
+onToggle("hwLedEnabled", (v) => (ensureHwConfig().led_enabled = v));
+onToggle("hwSwapRg", (v) => (ensureHwConfig().swap_rgb_rg = v));
+$("hwLedBrightness").addEventListener("input", () => {
+  const v = Number($("hwLedBrightness").value) || 0;
+  ensureHwConfig().led_brightness = v;
+  $("hwLedBrightnessVal").textContent = v + "%";
+  markDirty();
+});
+$("btnTestHwLed").addEventListener("click", () => {
+  invoke("test_hw_led").catch((e) => toast(String(e), "err"));
+});
+
+let recordingHwSlot = null;
+function formatShortcutEvent(e) {
+  const mods = [];
+  if (e.ctrlKey) mods.push("Ctrl");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  if (e.metaKey) mods.push("Win");
+  const k = e.key;
+  if (["Control", "Alt", "Shift", "Meta"].includes(k)) return null;
+  const map = {
+    " ": "Space",
+    Escape: "Esc",
+    ArrowUp: "Up",
+    ArrowDown: "Down",
+    ArrowLeft: "Left",
+    ArrowRight: "Right",
+    Delete: "Delete",
+    Backspace: "Backspace",
+    Enter: "Enter",
+    Tab: "Tab",
+  };
+  let main = map[k] || (k.length === 1 ? k.toUpperCase() : k);
+  return mods.length ? mods.join("+") + "+" + main : main;
+}
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!recordingHwSlot) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const spec = formatShortcutEvent(e);
+    if (!spec) return;
+    const slot = recordingHwSlot;
+    recordingHwSlot = null;
+    ensureHwConfig()[slot].param = spec;
+    paintHardware();
+    markDirty();
+    toast(T("已录入快捷键：" + spec, "Recorded shortcut: " + spec), "ok");
+  },
+  true
+);
+
+$("hwMapList").addEventListener("change", (e) => {
+  const sel = e.target.closest("select[data-hw-kind]");
+  if (!sel) return;
+  const slot = sel.dataset.hwKind;
+  const hw = ensureHwConfig();
+  hw[slot] = hw[slot] || { kind: "none", param: "" };
+  hw[slot].kind = sel.value;
+  if (sel.value === "key" && !hw[slot].param) hw[slot].param = "Enter";
+  paintHardware();
+  markDirty();
+});
+
+$("hwMapList").addEventListener("input", (e) => {
+  const inp = e.target.closest("input[data-hw-param]");
+  if (!inp) return;
+  const slot = inp.dataset.hwParam;
+  const hw = ensureHwConfig();
+  hw[slot] = hw[slot] || { kind: "none", param: "" };
+  hw[slot].param = inp.value;
+  paintHardwareCallouts(hw);
+  markDirty();
+});
+
+document.querySelectorAll("[data-hw-jump]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const slot = btn.dataset.hwJump;
+    const row = document.querySelector(`.hw-map-row[data-hw-row="${slot}"]`);
+    if (!row) return;
+    row.scrollIntoView({ behavior: "smooth", block: "center" });
+    row.classList.remove("pulse");
+    void row.offsetWidth;
+    row.classList.add("pulse");
+    setTimeout(() => row.classList.remove("pulse"), 900);
+  });
+});
+
+$("hwMapList").addEventListener("click", async (e) => {
+  const recBtn = e.target.closest("button[data-hw-rec]");
+  if (recBtn) {
+    const slot = recBtn.dataset.hwRec;
+    if (recordingHwSlot === slot) {
+      recordingHwSlot = null;
+      recBtn.textContent = T("录入", "Record");
+      return;
+    }
+    recordingHwSlot = slot;
+    recBtn.textContent = T("请按键…", "Press…");
+    return;
+  }
+  const browseBtn = e.target.closest("button[data-hw-browse]");
+  if (browseBtn) {
+    const slot = browseBtn.dataset.hwBrowse;
+    try {
+      const picked = await invoke("pick_hw_app");
+      if (picked) {
+        ensureHwConfig()[slot].param = picked;
+        paintHardware();
+        markDirty();
+      }
+    } catch (err) {
+      toast(String(err), "err");
+    }
+  }
+});
+
+let knobSpinTimer = null;
+api.event.listen("tapsay://hw-status", (event) => {
+  if (!state) return;
+  state.hardware = event.payload || {};
+  paintHardwareStatus(state.hardware);
+});
+
+api.event.listen("tapsay://hw-event", (event) => {
+  const p = event.payload || {};
+  const mask = Number(p.mask) || 0;
+  const delta = Number(p.delta) || 0;
+  const k1On = (mask & 1) !== 0;
+  const k2On = (mask & 2) !== 0;
+  const k3On = (mask & 4) !== 0;
+  const knOn = (mask & 8) !== 0;
+  const k1 = $("hwVisK1");
+  const k2 = $("hwVisK2");
+  const k3 = $("hwVisK3");
+  const knob = $("hwVisKnob");
+  const dir = $("hwVisDir");
+  if (k1) k1.classList.toggle("active", k1On);
+  if (k2) k2.classList.toggle("active", k2On);
+  if (k3) k3.classList.toggle("active", k3On);
+  if (knob) knob.classList.toggle("active", knOn);
+  $("hwCallK1")?.classList.toggle("active", k1On);
+  $("hwCallK2")?.classList.toggle("active", k2On);
+  $("hwCallK3")?.classList.toggle("active", k3On);
+  $("hwCallKnobPress")?.classList.toggle("active", knOn);
+  document.querySelector('.hw-map-row[data-hw-row="key1"]')?.classList.toggle("pulse", k1On);
+  document.querySelector('.hw-map-row[data-hw-row="key2"]')?.classList.toggle("pulse", k2On);
+  document.querySelector('.hw-map-row[data-hw-row="key3"]')?.classList.toggle("pulse", k3On);
+  document.querySelector('.hw-map-row[data-hw-row="knob_press"]')?.classList.toggle("pulse", knOn);
+  if (delta !== 0 && knob && dir) {
+    knob.classList.add("spin");
+    dir.textContent = delta > 0 ? "↻" : "↺";
+    $("hwCallKnobSpin")?.classList.add("active");
+    const spinRowKey = delta > 0 ? "knob_cw" : "knob_ccw";
+    document.querySelector(`.hw-map-row[data-hw-row="${spinRowKey}"]`)?.classList.add("pulse");
+    if (knobSpinTimer) clearTimeout(knobSpinTimer);
+    knobSpinTimer = setTimeout(() => {
+      knob.classList.remove("spin");
+      dir.textContent = "";
+      $("hwCallKnobSpin")?.classList.remove("active");
+      document.querySelector('.hw-map-row[data-hw-row="knob_cw"]')?.classList.remove("pulse");
+      document.querySelector('.hw-map-row[data-hw-row="knob_ccw"]')?.classList.remove("pulse");
+    }, 360);
+  }
+});
+
+api.event.listen("tapsay://history-changed", (event) => {
+  if (!state) return;
+  const next = Array.isArray(event.payload) ? event.payload : [];
+  if (expandedHistory.size > 0 && Array.isArray(state.history) && state.history.length > 0) {
+    const prevTop = state.history[0];
+    const shift = next.findIndex((it) => it.at === prevTop.at && it.text === prevTop.text);
+    if (shift > 0) {
+      const shifted = new Set();
+      expandedHistory.forEach((idx) => {
+        if (idx + shift < next.length) shifted.add(idx + shift);
+      });
+      expandedHistory.clear();
+      shifted.forEach((idx) => expandedHistory.add(idx));
+    } else if (shift < 0) {
+      expandedHistory.clear();
+    }
+  }
+  state.history = next;
+  paintHistory();
+});
+
+api.event.listen("tapsay://config-changed", async () => {
+  if (dirty) return;
+  try {
+    state = await invoke("get_state");
+    paint();
+  } catch (_) {}
 });
 
 // ------------------------------------------------------------------ boot

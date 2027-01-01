@@ -15,6 +15,8 @@ const TIMEOUT_SECS: u64 = 60;
 
 pub async fn run_session(
     cfg: OpenAiConfig,
+    hotwords: Vec<String>,
+    proxy: String,
     mut audio_rx: UnboundedReceiver<Vec<i16>>,
     events: tokio::sync::mpsc::UnboundedSender<AsrEvent>,
 ) {
@@ -22,7 +24,11 @@ pub async fn run_session(
     while let Some(chunk) = audio_rx.recv().await {
         pcm.extend_from_slice(&chunk);
     }
-    match transcribe(cfg, &pcm).await {
+    if pcm.is_empty() {
+        let _ = events.send(AsrEvent::Final(String::new()));
+        return;
+    }
+    match transcribe(cfg, &hotwords, &proxy, &pcm).await {
         Ok(text) => {
             let _ = events.send(AsrEvent::Final(text));
         }
@@ -46,7 +52,12 @@ fn friendly(e: &anyhow::Error) -> String {
     }
 }
 
-async fn transcribe(cfg: OpenAiConfig, pcm: &[i16]) -> anyhow::Result<String> {
+async fn transcribe(
+    cfg: OpenAiConfig,
+    hotwords: &[String],
+    proxy: &str,
+    pcm: &[i16],
+) -> anyhow::Result<String> {
     let base = cfg.base_url.trim().trim_end_matches('/');
     if base.is_empty() {
         anyhow::bail!("还没有填写服务地址");
@@ -74,11 +85,18 @@ async fn transcribe(cfg: OpenAiConfig, pcm: &[i16]) -> anyhow::Result<String> {
     if !cfg.language.trim().is_empty() {
         field(&mut body, boundary, "language", cfg.language.trim());
     }
+    let words: Vec<&str> = hotwords
+        .iter()
+        .map(|w| w.trim())
+        .filter(|w| !w.is_empty())
+        .collect();
+    if !words.is_empty() {
+        field(&mut body, boundary, "prompt", &words.join(", "));
+    }
     body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(TIMEOUT_SECS))
-        .build()?;
+    let client =
+        crate::ws_proxy::build_http_client(Duration::from_secs(TIMEOUT_SECS), proxy, &url, None)?;
     let mut req = client
         .post(&url)
         .header(

@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
     OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
 };
 
-use crate::config::{AiPolishConfig, AsrConfig, Config};
+use crate::config::{AiPolishConfig, AsrConfig, Config, HardwareConfig, NetworkConfig};
 use crate::history::HistoryItem;
 
 const BACKUP_FORMAT: &str = "tapsay-backup";
@@ -40,11 +40,23 @@ fn default_system_lang() -> String {
     "system".into()
 }
 
+fn default_trigger_mode() -> String {
+    "hold".into()
+}
+
+fn default_true() -> bool {
+    true
+}
+
 /// Portable subset of `Config` (excludes machine-bound autostart and all phone-mic
 /// network/Bluetooth/pairing settings).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PortableSettings {
+    #[serde(default = "default_true")]
+    pub hotkey_enabled: bool,
     pub hotkey_vk: u32,
+    #[serde(default = "default_trigger_mode")]
+    pub trigger_mode: String,
     pub tap_threshold_ms: u64,
     pub output_mode: String,
     pub clipboard_restore_delay_ms: u64,
@@ -59,12 +71,18 @@ pub struct PortableSettings {
     pub theme: String,
     #[serde(default = "default_system_lang")]
     pub language: String,
+    #[serde(default)]
+    pub hardware: HardwareConfig,
+    #[serde(default)]
+    pub network: NetworkConfig,
 }
 
 impl From<&Config> for PortableSettings {
     fn from(cfg: &Config) -> Self {
         Self {
+            hotkey_enabled: cfg.hotkey_enabled,
             hotkey_vk: cfg.hotkey_vk,
+            trigger_mode: cfg.trigger_mode().to_string(),
             tap_threshold_ms: cfg.tap_threshold_ms,
             output_mode: cfg.output_mode.clone(),
             clipboard_restore_delay_ms: cfg.clipboard_restore_delay_ms,
@@ -77,13 +95,21 @@ impl From<&Config> for PortableSettings {
             history_retention_days: cfg.history_retention_days,
             theme: cfg.theme.clone(),
             language: cfg.language.clone(),
+            hardware: cfg.hardware.clone(),
+            network: cfg.network.clone(),
         }
     }
 }
 
 impl PortableSettings {
     pub fn apply_to(&self, cfg: &mut Config) {
+        cfg.hotkey_enabled = self.hotkey_enabled;
         cfg.hotkey_vk = self.hotkey_vk;
+        cfg.trigger_mode = match self.trigger_mode.as_str() {
+            "toggle" => "toggle".into(),
+            "hybrid" => "hybrid".into(),
+            _ => "hold".into(),
+        };
         cfg.tap_threshold_ms = self.tap_threshold_ms.clamp(80, 2000);
         cfg.output_mode = if self.output_mode == "sendinput" {
             "sendinput".into()
@@ -100,7 +126,7 @@ impl PortableSettings {
         cfg.history_retention_days = if matches!(self.history_retention_days, 0 | 7 | 30) {
             self.history_retention_days
         } else {
-            7
+            30
         };
         cfg.theme = if self.theme == "light" {
             "light".into()
@@ -112,6 +138,8 @@ impl PortableSettings {
             "en" => "en".into(),
             _ => "system".into(),
         };
+        cfg.hardware = self.hardware.clone();
+        cfg.network = self.network.clone();
     }
 }
 
@@ -303,5 +331,43 @@ pub fn pick_open_path(owner: HWND) -> Option<PathBuf> {
         return None;
     }
     let _ = null_mut::<std::ffi::c_void>();
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+}
+
+/// Opens a native Win32 Open File dialog to pick any application (.exe / .lnk / .bat / all files).
+pub fn pick_app_path(owner: HWND) -> Option<PathBuf> {
+    let mut buf = vec![0u16; 4096];
+    let mut filter: Vec<u16> = "应用程序 (*.exe;*.lnk;*.bat;*.cmd)".encode_utf16().collect();
+    filter.push(0);
+    filter.extend("*.exe;*.lnk;*.bat;*.cmd".encode_utf16());
+    filter.push(0);
+    filter.extend("所有文件 (*.*)".encode_utf16());
+    filter.push(0);
+    filter.extend("*.*".encode_utf16());
+    filter.push(0);
+    filter.push(0);
+    let title = wide_null("选择要启动的软件或文件");
+
+    unsafe {
+        let mut ofn: OPENFILENAMEW = std::mem::zeroed();
+        ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        ofn.hwndOwner = owner;
+        ofn.lpstrFilter = filter.as_ptr();
+        ofn.nFilterIndex = 1;
+        ofn.lpstrFile = buf.as_mut_ptr();
+        ofn.nMaxFile = buf.len() as u32;
+        ofn.lpstrTitle = title.as_ptr();
+        ofn.lpstrDefExt = null();
+        ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+        if GetOpenFileNameW(&mut ofn) == 0 {
+            return None;
+        }
+    }
+
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    if len == 0 {
+        return None;
+    }
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
 }

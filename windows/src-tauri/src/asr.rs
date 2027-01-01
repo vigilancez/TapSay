@@ -118,10 +118,11 @@ fn parse_server(data: &[u8]) -> anyhow::Result<ServerMsg> {
 pub async fn run_session(
     cfg: DoubaoConfig,
     hotwords: Vec<String>,
+    proxy: String,
     mut audio_rx: UnboundedReceiver<Vec<i16>>,
     events: UnboundedSender<AsrEvent>,
 ) {
-    if let Err(e) = session_inner(cfg, hotwords, &mut audio_rx, &events).await {
+    if let Err(e) = session_inner(cfg, hotwords, &proxy, &mut audio_rx, &events).await {
         crate::log::error(&format!("asr session failed: {e:#}"));
         let _ = events.send(AsrEvent::Error(friendly_error(&e)));
     }
@@ -141,6 +142,7 @@ fn friendly_error(e: &anyhow::Error) -> String {
 async fn session_inner(
     cfg: DoubaoConfig,
     hotwords: Vec<String>,
+    proxy: &str,
     audio_rx: &mut UnboundedReceiver<Vec<i16>>,
     events: &UnboundedSender<AsrEvent>,
 ) -> anyhow::Result<()> {
@@ -151,12 +153,9 @@ async fn session_inner(
     let connect_id = uuid::Uuid::new_v4().to_string();
     h.insert("X-Api-Connect-Id", HeaderValue::from_str(&connect_id)?);
 
-    let (ws, resp) = tokio::time::timeout(
-        std::time::Duration::from_secs(8),
-        tokio_tungstenite::connect_async(req),
-    )
-    .await
-    .map_err(|_| anyhow::anyhow!("连接识别服务超时"))??;
+    let (ws, resp) = crate::ws_proxy::connect_ws(req, proxy, std::time::Duration::from_secs(8))
+        .await
+        .map_err(|e| anyhow::anyhow!("连接识别服务失败：{e:#}"))?;
     let logid = resp
         .headers()
         .get("X-Tt-Logid")
@@ -166,27 +165,7 @@ async fn session_inner(
     crate::log::info(&format!("asr connected, connect_id={connect_id} logid={logid}"));
     let (mut sink, mut stream) = ws.split();
 
-    let mut request = serde_json::json!({
-        "user": { "uid": "tapsay" },
-        "audio": { "format": "pcm", "codec": "raw", "rate": 16000, "bits": 16, "channel": 1 },
-        "request": {
-            "model_name": "bigmodel",
-            "enable_itn": true,
-            "enable_punc": true,
-            "enable_ddc": false,
-            "result_type": "full",
-        }
-    });
-    let words: Vec<_> = hotwords
-        .iter()
-        .map(|w| w.trim())
-        .filter(|w| !w.is_empty())
-        .map(|w| serde_json::json!({ "word": w }))
-        .collect();
-    if !words.is_empty() {
-        let ctx = serde_json::json!({ "hotwords": words }).to_string();
-        request["request"]["corpus"] = serde_json::json!({ "context": ctx });
-    }
+    let request = build_full_client_request(&cfg, &hotwords);
     sink.send(Message::Binary(frame(
         MSG_FULL_CLIENT_REQUEST,
         0,
@@ -196,6 +175,7 @@ async fn session_inner(
     .await?;
 
     let mut buf: Vec<i16> = Vec::with_capacity(PACKET_SAMPLES * 2);
+    let mut sent_audio = false;
     let mut audio_done = false;
     let mut last_text = String::new();
     let to_bytes = |s: &[i16]| s.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
@@ -208,12 +188,18 @@ async fn session_inner(
                         buf.extend_from_slice(&pcm);
                         while buf.len() >= PACKET_SAMPLES {
                             let pkt: Vec<i16> = buf.drain(..PACKET_SAMPLES).collect();
+                            sent_audio = true;
                             sink.send(Message::Binary(frame(MSG_AUDIO_ONLY, 0, SER_NONE, &to_bytes(&pkt)))).await?;
                         }
                     }
                     None => {
                         audio_done = true;
                         let rest = std::mem::take(&mut buf);
+                        if !sent_audio && rest.is_empty() {
+                            // Released before mic produced any PCM sample: close cleanly so
+                            // Volcengine doesn't reject an empty session with error 45000002.
+                            break;
+                        }
                         sink.send(Message::Binary(frame(MSG_AUDIO_ONLY, FLAG_LAST_NO_SEQ, SER_NONE, &to_bytes(&rest)))).await?;
                     }
                 }
@@ -250,4 +236,70 @@ async fn session_inner(
     let _ = events.send(AsrEvent::Final(last_text));
     let _ = sink.close().await;
     Ok(())
+}
+
+fn build_full_client_request(cfg: &DoubaoConfig, hotwords: &[String]) -> serde_json::Value {
+    let mut request = serde_json::json!({
+        "user": { "uid": "tapsay" },
+        "audio": { "format": "pcm", "codec": "raw", "rate": 16000, "bits": 16, "channel": 1 },
+        "request": {
+            "model_name": "bigmodel",
+            "enable_itn": true,
+            "enable_punc": true,
+            "enable_ddc": cfg.enable_ddc,
+            "result_type": "full",
+        }
+    });
+    // Dual-pass non-streaming refinement applies to the bidirectional streaming endpoint;
+    // omit it on `bigmodel_nostream` where every utterance is already non-streaming.
+    if cfg.enable_nonstream && !cfg.endpoint.contains("bigmodel_nostream") {
+        request["request"]["enable_nonstream"] = serde_json::json!(true);
+    }
+    let words: Vec<_> = hotwords
+        .iter()
+        .map(|w| w.trim())
+        .filter(|w| !w.is_empty())
+        .map(|w| serde_json::json!({ "word": w }))
+        .collect();
+    if !words.is_empty() {
+        let ctx = serde_json::json!({ "hotwords": words }).to_string();
+        request["request"]["corpus"] = serde_json::json!({ "context": ctx });
+    }
+    request
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn async_mode_enables_nonstream_by_default() {
+        let cfg = DoubaoConfig::default();
+        let req = build_full_client_request(&cfg, &[]);
+        assert_eq!(req["request"]["enable_nonstream"], serde_json::json!(true));
+        assert_eq!(req["request"]["enable_ddc"], serde_json::json!(false));
+    }
+
+    #[test]
+    fn async_mode_omits_nonstream_when_disabled() {
+        let cfg = DoubaoConfig {
+            enable_nonstream: false,
+            enable_ddc: true,
+            ..DoubaoConfig::default()
+        };
+        let req = build_full_client_request(&cfg, &[]);
+        assert!(req["request"].get("enable_nonstream").is_none());
+        assert_eq!(req["request"]["enable_ddc"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn nostream_endpoint_omits_enable_nonstream() {
+        let cfg = DoubaoConfig {
+            endpoint: "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream".into(),
+            enable_nonstream: true,
+            ..DoubaoConfig::default()
+        };
+        let req = build_full_client_request(&cfg, &[]);
+        assert!(req["request"].get("enable_nonstream").is_none());
+    }
 }

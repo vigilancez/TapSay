@@ -1,15 +1,7 @@
-//! Qwen-Audio-ASR-Streaming (DashScope inference WebSocket protocol).
-//!
-//! The streaming model is *not* the OpenAI-realtime style used by the old
-//! `qwen3-asr-flash-realtime`. Flow:
-//!
-//! 1. connect to `wss://{workspace}.{region}.maas.aliyuncs.com/api-ws/v1/inference`
-//! 2. send `run-task` → wait for `task-started`
-//! 3. send raw PCM as binary WebSocket frames while the key is held
-//! 4. send `finish-task` → receive `result-generated` … `task-finished`
-//!
-//! Results are per sentence: `payload.output.sentence.text` plus `sentence_end`.
-//! Protocol reference: Model Studio “Qwen-Audio-ASR-Streaming WebSocket API”.
+//! Qwen-Audio ASR WebSocket duplex family (Alibaba Cloud DashScope / Model Studio):
+//! - `qwen-audio-4-asr-streaming`: 4th-gen streaming ASR with live captions (default).
+//! - `qwen-audio-3.1-asr-flash-streaming`: 3.1-gen streaming ASR with live captions.
+//! - `qwen-audio-3.1-asr-flash-message`: 3.1-gen short voice input / messaging ASR.
 
 use std::time::Duration;
 
@@ -24,20 +16,33 @@ use crate::config::QwenConfig;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(8);
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 const FINISH_TIMEOUT: Duration = Duration::from_secs(12);
-const DEFAULT_MODEL: &str = "qwen-audio-3.1-asr-flash-streaming";
+
+#[allow(dead_code)]
+pub const MODEL_V4_STREAMING: &str = "qwen-audio-4-asr-streaming";
+#[allow(dead_code)]
+pub const MODEL_STREAMING: &str = "qwen-audio-3.1-asr-flash-streaming";
+pub const MODEL_MESSAGE: &str = "qwen-audio-3.1-asr-flash-message";
+const DEFAULT_MODEL: &str = MODEL_MESSAGE;
+
+fn active_model(cfg: &QwenConfig) -> &str {
+    let m = cfg.model.trim();
+    if m.is_empty() {
+        DEFAULT_MODEL
+    } else {
+        m
+    }
+}
 
 pub async fn run_session(
     cfg: QwenConfig,
     hotwords: Vec<String>,
+    proxy: String,
     mut audio_rx: UnboundedReceiver<Vec<i16>>,
     events: tokio::sync::mpsc::UnboundedSender<AsrEvent>,
 ) {
-    match session(cfg, hotwords, &mut audio_rx, &events).await {
-        Ok(()) => {}
-        Err(e) => {
-            crate::log::error(&format!("qwen asr failed: {e:#}"));
-            let _ = events.send(AsrEvent::Error(friendly(&e)));
-        }
+    if let Err(e) = session(cfg, hotwords, &proxy, &mut audio_rx, &events).await {
+        crate::log::error(&format!("qwen asr failed: {e:#}"));
+        let _ = events.send(AsrEvent::Error(friendly(&e)));
     }
 }
 
@@ -46,7 +51,7 @@ fn friendly(e: &anyhow::Error) -> String {
     if s.contains("401") || s.contains("403") || s.contains("Unauthorized") {
         "千问鉴权失败：请检查 API Key 与工作区 ID".into()
     } else if s.contains("404") {
-        "千问接口返回 404：请检查工作区 ID、区域（北京 cn-beijing／新加坡 ap-southeast-1／法兰克福 eu-central-1）与模型名".into()
+        "千问接口返回 404：请检查区域、模型名与（选填）工作区 ID 是否匹配".into()
     } else if s.contains("resolve") || s.contains("dns") || s.contains("connect") {
         format!("连不上千问服务，请检查网络（{s}）")
     } else {
@@ -61,9 +66,14 @@ fn endpoint(cfg: &QwenConfig) -> anyhow::Result<String> {
         r => r,
     };
     if workspace.is_empty() {
-        // Default to the universal DashScope inference gateway so users only need an API Key.
+        // Default to each region's public DashScope inference gateway so users only need an API Key.
         let host = match region {
             "cn-beijing" => "dashscope.aliyuncs.com",
+            "ap-southeast-1" => "dashscope-intl.aliyuncs.com",
+            "us-east-1" => "dashscope-us.aliyuncs.com",
+            "eu-central-1" => "eu-central-1.dashscope.aliyuncs.com",
+            "cn-hongkong" => "cn-hongkong.dashscope.aliyuncs.com",
+            "ap-northeast-1" => "ap-northeast-1.dashscope.aliyuncs.com",
             _ => "dashscope-intl.aliyuncs.com",
         };
         return Ok(format!("wss://{host}/api-ws/v1/inference"));
@@ -83,10 +93,7 @@ fn language_hints(language: &str) -> Vec<String> {
 }
 
 fn run_task(cfg: &QwenConfig, hotwords: &[String], task_id: &str) -> serde_json::Value {
-    let model = match cfg.model.trim() {
-        "" => DEFAULT_MODEL,
-        m => m,
-    };
+    let model = active_model(cfg);
     let mut parameters = serde_json::Map::new();
     parameters.insert("format".into(), "pcm".into());
     parameters.insert("sample_rate".into(), 16000.into());
@@ -105,6 +112,12 @@ fn run_task(cfg: &QwenConfig, hotwords: &[String], task_id: &str) -> serde_json:
     }
     if cfg.keep_dialect {
         parameters.insert("keep_dialect".into(), true.into());
+    }
+    if cfg.disfluency_removal {
+        parameters.insert("disfluency_removal_enabled".into(), true.into());
+    }
+    if cfg.intermediate_result && model.to_ascii_lowercase().contains("message") {
+        parameters.insert("intermediate_result_enabled".into(), true.into());
     }
     if !hotwords.is_empty() {
         let mut vocabulary = serde_json::Map::new();
@@ -217,6 +230,7 @@ async fn sleep_until_opt(deadline: Option<tokio::time::Instant>) {
 async fn session(
     cfg: QwenConfig,
     hotwords: Vec<String>,
+    proxy: &str,
     audio_rx: &mut UnboundedReceiver<Vec<i16>>,
     events: &tokio::sync::mpsc::UnboundedSender<AsrEvent>,
 ) -> anyhow::Result<()> {
@@ -228,15 +242,16 @@ async fn session(
             "Authorization",
             format!("Bearer {}", cfg.api_key.trim()).parse()?,
         );
+        if !cfg.workspace.trim().is_empty() {
+            h.insert("X-DashScope-WorkSpace", cfg.workspace.trim().parse()?);
+        }
     }
-    let (ws, _) = tokio::time::timeout(OPEN_TIMEOUT, tokio_tungstenite::connect_async(req))
-        .await
-        .map_err(|_| anyhow::anyhow!("connect timed out"))??;
+    let (ws, _) = crate::ws_proxy::connect_ws(req, proxy, OPEN_TIMEOUT).await?;
     let (mut sink, mut stream) = ws.split();
 
     let task_id = uuid::Uuid::new_v4().to_string();
     sink.send(Message::Text(
-        run_task(&cfg, &hotwords, &task_id).to_string().into(),
+        run_task(&cfg, &hotwords, &task_id).to_string(),
     ))
     .await?;
 
@@ -264,6 +279,7 @@ async fn session(
 
     let mut committed = String::new();
     let mut current = String::new();
+    let mut sent_audio = false;
     let mut audio_done = false;
     let mut finish_sent = false;
     let mut deadline: Option<tokio::time::Instant> = None;
@@ -279,12 +295,16 @@ async fn session(
                             bytes.extend_from_slice(&sample.to_le_bytes());
                         }
                         if !bytes.is_empty() {
-                            sink.send(Message::Binary(bytes.into())).await?;
+                            sent_audio = true;
+                            sink.send(Message::Binary(bytes)).await?;
                         }
                     }
                     None => {
                         audio_done = true;
-                        sink.send(Message::Text(finish_task(&task_id).to_string().into())).await?;
+                        if !sent_audio {
+                            break;
+                        }
+                        sink.send(Message::Text(finish_task(&task_id).to_string())).await?;
                         finish_sent = true;
                         deadline = Some(tokio::time::Instant::now() + FINISH_TIMEOUT);
                     }
@@ -339,6 +359,8 @@ mod tests {
             vad_model: "near_meeting_16k".into(),
             max_sentence_silence: 600,
             keep_dialect: true,
+            disfluency_removal: false,
+            intermediate_result: false,
         }
     }
 
@@ -360,6 +382,26 @@ mod tests {
         assert_eq!(
             endpoint(&no_ws).unwrap(),
             "wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference"
+        );
+        no_ws.region = "us-east-1".into();
+        assert_eq!(
+            endpoint(&no_ws).unwrap(),
+            "wss://dashscope-us.aliyuncs.com/api-ws/v1/inference"
+        );
+        no_ws.region = "eu-central-1".into();
+        assert_eq!(
+            endpoint(&no_ws).unwrap(),
+            "wss://eu-central-1.dashscope.aliyuncs.com/api-ws/v1/inference"
+        );
+        no_ws.region = "cn-hongkong".into();
+        assert_eq!(
+            endpoint(&no_ws).unwrap(),
+            "wss://cn-hongkong.dashscope.aliyuncs.com/api-ws/v1/inference"
+        );
+        no_ws.region = "ap-northeast-1".into();
+        assert_eq!(
+            endpoint(&no_ws).unwrap(),
+            "wss://ap-northeast-1.dashscope.aliyuncs.com/api-ws/v1/inference"
         );
     }
 
@@ -410,5 +452,33 @@ mod tests {
             }}}
         });
         assert_eq!(sentence_of(&ended), Some(("你好。".into(), true)));
+    }
+
+    #[test]
+    fn message_mode_sends_vad_and_silence() {
+        let mut c = cfg();
+        c.model = MODEL_MESSAGE.into();
+        c.disfluency_removal = true;
+        c.intermediate_result = true;
+        let task = run_task(&c, &[], "tid");
+        assert_eq!(task["payload"]["model"], "qwen-audio-3.1-asr-flash-message");
+        let p = &task["payload"]["parameters"];
+        assert_eq!(p["vad_model"], "near_meeting_16k");
+        assert_eq!(p["max_sentence_silence"], 600);
+        assert_eq!(p["format"], "pcm");
+        assert_eq!(p["keep_dialect"], true);
+        assert_eq!(p["disfluency_removal_enabled"], true);
+        assert_eq!(p["intermediate_result_enabled"], true);
+    }
+
+    #[test]
+    fn v4_streaming_keeps_vad_and_model_id() {
+        let mut c = cfg();
+        c.model = MODEL_V4_STREAMING.into();
+        let task = run_task(&c, &[], "tid");
+        assert_eq!(task["payload"]["model"], "qwen-audio-4-asr-streaming");
+        let p = &task["payload"]["parameters"];
+        assert_eq!(p["vad_model"], "near_meeting_16k");
+        assert_eq!(p["max_sentence_silence"], 600);
     }
 }

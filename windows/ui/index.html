@@ -72,11 +72,23 @@
             </span>
             <span>手机麦克风</span>
           </button>
+          <button data-tab="hardware">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><circle cx="12" cy="7.2" r="2.2"/><rect x="9.6" y="11.6" width="4.8" height="2" rx="0.6"/><rect x="9.6" y="14.9" width="4.8" height="2" rx="0.6"/><rect x="9.6" y="18.2" width="4.8" height="2" rx="0.6"/></svg>
+            </span>
+            <span>硬件控制器</span>
+          </button>
           <button data-tab="backup">
             <span class="ico" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M7 16V4m0 0L3.5 7.5M7 4l3.5 3.5"/><path d="M17 8v12m0 0l-3.5-3.5M17 20l3.5-3.5"/></svg>
             </span>
             <span>数据备份</span>
+          </button>
+          <button data-tab="network">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><line x1="3.6" y1="9" x2="20.4" y2="9"/><line x1="3.6" y1="15" x2="20.4" y2="15"/></svg>
+            </span>
+            <span>网络配置</span>
           </button>
           <button data-tab="general">
             <span class="ico" aria-hidden="true">
@@ -94,7 +106,12 @@
 
         <div class="rail-foot">
           <button type="button" class="state" id="adminState" disabled><i></i><span>检查中…</span></button>
-          <div id="hotkeyState" style="margin-top: 8px">触发键 —</div>
+          <div class="rail-foot-bottom">
+            <div id="hotkeyState">触发键 —</div>
+            <button type="button" class="theme-icon-btn" id="btnTheme" title="当前暗色模式，点击切换明亮模式" aria-label="切换主题">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -102,7 +119,6 @@
         <header>
           <h1 id="paneTitle">识别历史</h1>
           <p id="paneHint">最近上屏的文字</p>
-          <button class="ghost theme-btn" id="btnTheme" title="切换主题">☾ 暗色</button>
         </header>
 
         <div class="scroll">
@@ -111,128 +127,278 @@
             <div class="card">
               <h3>识别服务</h3>
               <div class="seg" id="providerChips">
-                <button type="button" data-provider="doubao">豆包流式语音识别</button>
-                <button type="button" data-provider="qwen">千问 Qwen-ASR</button>
-                <button type="button" data-provider="openai">本地 / 其他</button>
+                <button type="button" data-provider="doubao">豆包模型</button>
+                <button type="button" data-provider="qwen">千问模型</button>
+                <button type="button" data-provider="gemini">Gemini</button>
+                <button type="button" data-provider="deepgram">Deepgram</button>
+                <button type="button" data-provider="openai">OpenAI 兼容</button>
               </div>
-              <p class="help">三家各有自己的配置，来回切换不会丢凭证；只保存在本机配置目录里。</p>
-            </div>
-
-            <div class="card provider-panel" data-for="doubao">
-              <h3>豆包（火山引擎）</h3>
-              <label>API Key</label>
-              <div class="secret">
-                <input id="doubaoKey" type="password" spellcheck="false" placeholder="粘贴火山引擎控制台的 API Key" />
-                <button type="button" class="reveal" data-target="doubaoKey" title="显示明文" aria-label="显示明文"></button>
-              </div>
-              <details class="advanced">
-                <summary>高级选项（资源 ID / WebSocket）</summary>
-                <div class="row">
-                  <label>资源 ID</label>
-                  <input id="doubaoResource" type="text" spellcheck="false" />
-                </div>
-                <p class="help">时长版 <code>volc.seedasr.sauc.duration</code>／并发版 <code>volc.seedasr.sauc.concurrent</code>，与你在控制台开通的套餐一致。</p>
-                <div class="row">
-                  <label>WebSocket</label>
-                  <input id="doubaoEndpoint" type="text" spellcheck="false" />
-                </div>
-              </details>
-              <div class="guide">
-                <span>还没有 API Key？</span>
-                <button type="button" class="linkbtn" data-url="https://github.com/vigilancez/TapSay/blob/main/docs/setup-guide.md#1-豆包流式语音识别火山引擎">配置教程</button>
-                <span class="sep">·</span>
-                <button type="button" class="linkbtn" data-url="https://console.volcengine.com/speech/new/overview">打开火山引擎控制台</button>
-              </div>
-            </div>
-
-            <div class="card provider-panel" data-for="qwen" hidden>
-              <h3>千问（阿里云百炼）</h3>
-              <label>API Key</label>
-              <div class="secret">
-                <input id="qwenKey" type="password" spellcheck="false" placeholder="sk-..." />
-                <button type="button" class="reveal" data-target="qwenKey" title="显示明文" aria-label="显示明文"></button>
-              </div>
-              <details class="advanced">
-                <summary>高级选项（工作区 / 区域 / 模型 / VAD）</summary>
-                <div class="row">
-                  <label>工作区 ID</label>
-                  <input id="qwenWorkspace" type="text" spellcheck="false" placeholder="可留空（默认走百炼通用网关）" />
-                </div>
-                <p class="help">留空时自动连接阿里云百炼通用网关（<code>dashscope.aliyuncs.com</code>）；若使用子业务空间或提示 404，再填写工作区 ID。</p>
-                <div class="row">
-                  <label>区域</label>
-                  <select id="qwenRegion">
-                    <option value="cn-beijing">华北2（北京）</option>
-                    <option value="ap-southeast-1">新加坡</option>
-                    <option value="eu-central-1">德国（法兰克福）</option>
-                  </select>
-                </div>
-                <div class="row">
-                  <label>模型</label>
-                  <input id="qwenModel" type="text" spellcheck="false" placeholder="qwen-audio-3.1-asr-flash-streaming" />
-                </div>
-                <div class="row">
-                  <label>语种提示</label>
-                  <input id="qwenLanguage" type="text" spellcheck="false" placeholder="zh / en，多个用逗号分隔，留空自动识别" />
-                </div>
-                <div class="row">
-                  <label>VAD 模型</label>
-                  <select id="qwenVad">
-                    <option value="near_meeting_16k">手持 / 近场（near_meeting_16k）</option>
-                    <option value="far_field_meeting_16k">会议 / 远场（far_field_meeting_16k）</option>
-                  </select>
-                </div>
-                <div class="row">
-                  <label>断句静音 (ms)</label>
-                  <input id="qwenSilence" type="number" min="200" max="6000" step="100" />
-                </div>
-                <p class="help">静音超过这个时长就认为一句话结束（200–6000，默认 800）。</p>
-                <label class="check">
-                  <input id="qwenKeepDialect" type="checkbox" />
-                  保留方言表达（不转成普通话）
-                </label>
-              </details>
-              <div class="guide">
-                <span>还没有 API Key？</span>
-                <button type="button" class="linkbtn" data-url="https://github.com/vigilancez/TapSay/blob/main/docs/setup-guide.md#2-千问-qwen-asr阿里云百炼">配置教程</button>
-                <span class="sep">·</span>
-                <button type="button" class="linkbtn" data-url="https://bailian.console.aliyun.com/">打开阿里云百炼控制台</button>
-              </div>
-            </div>
-
-            <div class="card provider-panel" data-for="openai" hidden>
-              <h3>本地 / 其他（OpenAI 兼容）</h3>
-              <div class="row">
-                <label>Base URL</label>
-                <input id="openaiBase" type="text" spellcheck="false" placeholder="http://127.0.0.1:8080/v1" />
-              </div>
-              <p class="help">
-                会向 <code>{Base URL}/audio/transcriptions</code> 上传 WAV。whisper.cpp 的 server、faster-whisper、
-                FunASR 包装服务和 LM Studio 都用这个协议。
-              </p>
-              <div class="row">
-                <label>API Key</label>
-                <div class="secret">
-                  <input id="openaiKey" type="password" spellcheck="false" placeholder="本地服务可留空" />
-                  <button type="button" class="reveal" data-target="openaiKey" title="显示明文" aria-label="显示明文"></button>
-                </div>
-              </div>
-              <div class="row">
-                <label>模型</label>
-                <input id="openaiModel" type="text" spellcheck="false" placeholder="whisper-1" />
-              </div>
-              <div class="row">
-                <label>语言</label>
-                <input id="openaiLanguage" type="text" spellcheck="false" placeholder="zh" />
-              </div>
-              <p class="help">这个协议是整段上传：录音时悬浮条显示「录音中」，松手后才变成「识别中…」，没有实时字幕。</p>
+              <p class="help">五家各有自己的配置，来回切换不会丢凭证；只保存在本机配置目录里。</p>
             </div>
 
             <div class="card">
-              <div class="row between">
-                <div class="inline">
-                  <button type="button" class="ghost" id="btnTestAsr">测试连接</button>
-                  <span class="help" id="asrTestResult" style="margin: 0">验证当前识别服务的网络与 API Key 是否可用（发送 0.3 秒静音握手）</span>
+              <div class="asr-card-head">
+                <h3 id="asrPanelTitle">豆包模型（火山引擎）</h3>
+                <div class="asr-card-actions">
+                  <span class="help asr-test-msg" id="asrTestResult" hidden></span>
+                  <button type="button" class="ghost sm" id="btnTestAsr" title="发送 0.3 秒静音握手，验证网络与 API Key 是否可用">测试连接</button>
+                </div>
+              </div>
+
+              <div class="provider-panel" data-for="qwen" hidden>
+                <div class="label-row">
+                  <label>模型版本</label>
+                  <button type="button" class="linkbtn" data-url="https://help.aliyun.com/zh/model-studio/real-time-speech-recognition-user-guide#qwen-audio-asr-message-h4">官方文档 ↗</button>
+                </div>
+                <div class="seg" id="qwenModeChips">
+                  <button type="button" data-qwen-model="qwen-audio-3.1-asr-flash-message">Qwen 3.1 语音消息</button>
+                  <button type="button" data-qwen-model="qwen-audio-4-asr-streaming">Qwen 4 实时流式</button>
+                  <button type="button" data-qwen-model="qwen-audio-3.1-asr-flash-streaming">Qwen 3.1 实时流式</button>
+                </div>
+                <p class="help" id="qwenModeHint"><code>qwen-audio-3.1-asr-flash-message</code> · 官方专为语音输入与短口语优化（默认推荐，5 分钟内）：默认不显示实时字幕（可在高级选项中开启），松手后 1~2 秒直接返回完整句子，断句更贴合打字。</p>
+
+                <label style="margin-top: 2px">API Key</label>
+                <div class="secret">
+                  <input id="qwenKey" type="password" spellcheck="false" placeholder="sk-..." />
+                  <button type="button" class="reveal" data-target="qwenKey" title="显示明文" aria-label="显示明文"></button>
+                </div>
+
+                <details class="advanced">
+                  <summary>高级选项（工作区 / 区域 / 模型 / VAD）</summary>
+                  <div class="row">
+                    <label>工作区 ID（选填）</label>
+                    <input id="qwenWorkspace" type="text" spellcheck="false" placeholder="可留空（默认走百炼通用网关）" />
+                  </div>
+                  <p class="help">留空时自动连接阿里云百炼通用网关（<code>dashscope.aliyuncs.com</code>）；若使用子业务空间或提示 404，再填写工作区 ID。</p>
+                  <div class="row">
+                    <label>区域</label>
+                    <select id="qwenRegion">
+                      <option value="cn-beijing">华北2（北京）</option>
+                      <option value="ap-southeast-1">新加坡</option>
+                      <option value="us-east-1">美国（弗吉尼亚）</option>
+                      <option value="eu-central-1">德国（法兰克福）</option>
+                      <option value="cn-hongkong">中国香港</option>
+                      <option value="ap-northeast-1">日本（东京）</option>
+                    </select>
+                  </div>
+                  <div class="row">
+                    <label>自定义模型 ID</label>
+                    <input id="qwenModel" type="text" spellcheck="false" placeholder="qwen-audio-3.1-asr-flash-message" />
+                  </div>
+                  <div class="row">
+                    <label>语种提示</label>
+                    <input id="qwenLanguage" type="text" spellcheck="false" placeholder="zh / en，多个用逗号分隔，留空自动识别" />
+                  </div>
+                  <div class="row">
+                    <label>VAD 模型</label>
+                    <select id="qwenVad">
+                      <option value="near_meeting_16k">手持 / 近场（near_meeting_16k）</option>
+                      <option value="far_field_meeting_16k">会议 / 远场（far_field_meeting_16k）</option>
+                    </select>
+                  </div>
+                  <p class="help">近场适合耳麦、桌面近距麦与手机麦（更抗环境杂音）；笔记本内置麦或离麦较远时可切远场。</p>
+                  <div class="row">
+                    <label>断句静音 (ms)</label>
+                    <input id="qwenSilence" type="number" min="200" max="6000" step="100" />
+                  </div>
+                  <p class="help">静音超过这个时长就认为一句话结束（200–6000，默认 800）。</p>
+                  <label class="check">
+                    <input id="qwenKeepDialect" type="checkbox" />
+                    保留方言表达（不转成普通话）
+                  </label>
+                  <label class="check">
+                    <input id="qwenDisfluencyRemoval" type="checkbox" />
+                    去除口语赘词与自我纠正（轻量顺句）
+                  </label>
+                  <p class="help">模型内置轻量顺句（0 额外延迟/费用），仅自动去掉「嗯、啊、那个」、重复结巴与口误纠正；如需深度改写语气或提炼要点，请使用左侧「AI 整理」（DeepSeek 等大模型重度整理）。</p>
+                  <label class="check">
+                    <input id="qwenIntermediateResult" type="checkbox" />
+                    语音消息模式开启实时字幕预览
+                  </label>
+                  <p class="help">仅对 Qwen 3.1 语音消息生效：默认关闭、松手后直接出完整句子；开启后说话期间悬浮条也会边说边显示实时预览。</p>
+                </details>
+                <div class="guide">
+                  <span>还没有 API Key？</span>
+                  <button type="button" class="linkbtn" data-url="https://github.com/vigilancez/TapSay/blob/main/docs/setup-guide.md#2-千问模型阿里云百炼">配置教程</button>
+                  <span class="sep">·</span>
+                  <button type="button" class="linkbtn" data-url="https://bailian.console.aliyun.com/">打开阿里云百炼控制台</button>
+                </div>
+              </div>
+
+              <div class="provider-panel" data-for="doubao">
+                <div class="label-row">
+                  <label>识别模式</label>
+                  <button type="button" class="linkbtn" data-url="https://www.volcengine.com/docs/6561/1354869">官方文档 ↗</button>
+                </div>
+                <div class="seg" id="doubaoModeChips">
+                  <button type="button" data-doubao-endpoint="wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async">Seed-ASR 2.0 双向流式</button>
+                  <button type="button" data-doubao-endpoint="wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream">Seed-ASR 2.0 高精度整句</button>
+                </div>
+                <p class="help" id="doubaoModeHint"><code>bigmodel_async</code> · 双向流式优化版（默认推荐）：边说边出实时字幕，支持双遍修正，首字延迟最低、响应最跟手。</p>
+
+                <label style="margin-top: 2px">API Key</label>
+                <div class="secret">
+                  <input id="doubaoKey" type="password" spellcheck="false" placeholder="粘贴火山引擎控制台的 API Key" />
+                  <button type="button" class="reveal" data-target="doubaoKey" title="显示明文" aria-label="显示明文"></button>
+                </div>
+                <details class="advanced">
+                  <summary>高级选项（资源 ID / WebSocket / 二遍精修 / 语义顺滑）</summary>
+                  <div class="row">
+                    <label>资源 ID</label>
+                    <input id="doubaoResource" type="text" spellcheck="false" />
+                  </div>
+                  <p class="help">默认 <code>volc.seedasr.sauc.duration</code>（Seed-ASR 2.0 按时长计费），个人用户一般无需修改。</p>
+                  <div class="row">
+                    <label>WebSocket</label>
+                    <input id="doubaoEndpoint" type="text" spellcheck="false" />
+                  </div>
+                  <label class="check">
+                    <input id="doubaoEnableNonstream" type="checkbox" />
+                    二遍识别精修（双向流式推荐）
+                  </label>
+                  <p class="help">仅对双向流式生效：说话期间照常极速出实时字幕，停顿或说完后自动用非流式大模型再精修一遍（无额外费用）。</p>
+                  <label class="check">
+                    <input id="doubaoEnableDdc" type="checkbox" />
+                    语义顺滑（去除口语赘词，轻量顺句）
+                  </label>
+                  <p class="help">豆包模型内置轻量顺句（0 额外延迟/费用），自动过滤「呃、啊、那个」与无意义重复；如需深度改写语气或提炼要点，请使用左侧「AI 整理」（DeepSeek 等大模型重度整理）。</p>
+                </details>
+                <div class="guide">
+                  <span>还没有 API Key？</span>
+                  <button type="button" class="linkbtn" data-url="https://github.com/vigilancez/TapSay/blob/main/docs/setup-guide.md#1-豆包模型火山引擎默认推荐">配置教程</button>
+                  <span class="sep">·</span>
+                  <button type="button" class="linkbtn" data-url="https://console.volcengine.com/speech/new/overview">打开火山引擎控制台</button>
+                </div>
+              </div>
+
+              <div class="provider-panel" data-for="gemini" hidden>
+                <div class="label-row">
+                  <label>转写模式</label>
+                  <button type="button" class="linkbtn" data-url="https://ai.google.dev/gemini-api/docs/live">官方文档 ↗</button>
+                </div>
+                <div class="seg" id="geminiModeChips">
+                  <button type="button" data-gemini-mode="VERBATIM">逐字原话 (VERBATIM)</button>
+                  <button type="button" data-gemini-mode="SMART">智能顺句 (SMART)</button>
+                </div>
+                <p class="help" id="geminiModeHint"><code>gemini-transcribe-live-1</code> · 逐字原话（默认）：忠实保留原话并实时显示字幕，支持 88 语种与自定义热词。</p>
+
+                <label style="margin-top: 2px">API Key</label>
+                <div class="secret">
+                  <input id="geminiKey" type="password" spellcheck="false" placeholder="粘贴 Google AI Studio API Key (AIza...)" />
+                  <button type="button" class="reveal" data-target="geminiKey" title="显示明文" aria-label="显示明文"></button>
+                </div>
+
+                <details class="advanced">
+                  <summary>高级选项（模型 / 语种 / 反代地址）</summary>
+                  <div class="row">
+                    <label>自定义模型 ID</label>
+                    <input id="geminiModel" type="text" spellcheck="false" placeholder="gemini-transcribe-live-1" />
+                  </div>
+                  <div class="row">
+                    <label>语种提示</label>
+                    <input id="geminiLanguage" type="text" spellcheck="false" placeholder="留空自动识别 88 语种，如 zh-CN,en-US" />
+                  </div>
+                  <div class="row">
+                    <label>自定义接口地址</label>
+                    <input id="geminiEndpoint" type="text" spellcheck="false" placeholder="留空直连 generativelanguage.googleapis.com" />
+                  </div>
+                  <p class="help">如需通过本地代理访问，请在左侧「网络配置」统一开启全局代理。</p>
+                </details>
+                <div class="guide">
+                  <span>还没有 API Key？</span>
+                  <button type="button" class="linkbtn" data-url="https://github.com/vigilancez/TapSay/blob/main/docs/setup-guide.md#3-gemini-实时流式google-ai-studio">配置教程</button>
+                  <span class="sep">·</span>
+                  <button type="button" class="linkbtn" data-url="https://aistudio.google.com/apikey">打开 Google AI Studio</button>
+                </div>
+              </div>
+
+              <div class="provider-panel" data-for="deepgram" hidden>
+                <div class="label-row">
+                  <label>模型版本</label>
+                  <button type="button" class="linkbtn" data-url="https://developers.deepgram.com/docs/live-streaming-audio">官方文档 ↗</button>
+                </div>
+                <div class="seg" id="deepgramModeChips">
+                  <button type="button" data-deepgram-model="nova-3">Nova-3 多语种</button>
+                  <button type="button" data-deepgram-model="nova-2">Nova-2 通用</button>
+                </div>
+                <p class="help" id="deepgramModeHint"><code>nova-3</code> · 海外实时流式标杆（默认推荐）：超低延迟实时字幕，原生支持中英等多语种混说与热词。</p>
+
+                <label style="margin-top: 2px">API Key</label>
+                <div class="secret">
+                  <input id="deepgramKey" type="password" spellcheck="false" placeholder="粘贴 Deepgram Console API Key" />
+                  <button type="button" class="reveal" data-target="deepgramKey" title="显示明文" aria-label="显示明文"></button>
+                </div>
+
+                <details class="advanced">
+                  <summary>高级选项（模型 / 语言 / 标点 / 自定义地址）</summary>
+                  <div class="row">
+                    <label>自定义模型 ID</label>
+                    <input id="deepgramModel" type="text" spellcheck="false" placeholder="nova-3" />
+                  </div>
+                  <div class="row">
+                    <label>语言</label>
+                    <input id="deepgramLanguage" type="text" spellcheck="false" placeholder="multi（多语种混说）/ zh-CN / en-US" />
+                  </div>
+                  <label class="check">
+                    <input id="deepgramSmartFormat" type="checkbox" />
+                    智能标点与数字格式化 (smart_format)
+                  </label>
+                  <div class="row">
+                    <label>自定义 WebSocket</label>
+                    <input id="deepgramEndpoint" type="text" spellcheck="false" placeholder="留空直连 wss://api.deepgram.com/v1/listen" />
+                  </div>
+                  <p class="help">如需通过本地代理访问，请在左侧「网络配置」统一开启全局代理。</p>
+                </details>
+                <div class="guide">
+                  <span>还没有 API Key？</span>
+                  <button type="button" class="linkbtn" data-url="https://github.com/vigilancez/TapSay/blob/main/docs/setup-guide.md#4-deepgram-实时流式nova-3">配置教程</button>
+                  <span class="sep">·</span>
+                  <button type="button" class="linkbtn" data-url="https://console.deepgram.com/">打开 Deepgram 控制台</button>
+                </div>
+              </div>
+
+              <div class="provider-panel" data-for="openai" hidden>
+                <div class="label-row">
+                  <label>服务预设</label>
+                  <button type="button" class="linkbtn" data-url="https://platform.openai.com/docs/guides/speech-to-text">官方文档 ↗</button>
+                </div>
+                <div class="seg" id="openaiPresetChips">
+                  <button type="button" data-openai-preset="groq" data-openai-base="https://api.groq.com/openai/v1" data-openai-model="whisper-large-v3-turbo">Groq 极速</button>
+                  <button type="button" data-openai-preset="openai" data-openai-base="https://api.openai.com/v1" data-openai-model="gpt-4o-mini-transcribe">OpenAI</button>
+                  <button type="button" data-openai-preset="local" data-openai-base="http://127.0.0.1:8080/v1" data-openai-model="whisper-1">本地服务</button>
+                </div>
+                <p class="help" id="openaiPresetHint">一键填入 Groq / OpenAI / 本地服务（whisper.cpp、faster-whisper、FunASR 等）的地址与推荐模型；点击预设不会清空已填的 API Key。</p>
+
+                <div class="row">
+                  <label>Base URL</label>
+                  <input id="openaiBase" type="text" spellcheck="false" placeholder="http://127.0.0.1:8080/v1" />
+                </div>
+                <p class="help">
+                  会向 <code>{Base URL}/audio/transcriptions</code> 上传 WAV，并自动携带「自定义热词」作为 prompt。
+                </p>
+                <div class="row">
+                  <label>API Key</label>
+                  <div class="secret">
+                    <input id="openaiKey" type="password" spellcheck="false" placeholder="本地服务可留空" />
+                    <button type="button" class="reveal" data-target="openaiKey" title="显示明文" aria-label="显示明文"></button>
+                  </div>
+                </div>
+                <div class="row">
+                  <label>模型</label>
+                  <input id="openaiModel" type="text" spellcheck="false" placeholder="whisper-1" />
+                </div>
+                <div class="row">
+                  <label>语言</label>
+                  <input id="openaiLanguage" type="text" spellcheck="false" placeholder="zh" />
+                </div>
+                <p class="help">这个协议是整段上传：录音时悬浮条显示「录音中」，松手后才变成「识别中…」，没有实时字幕。</p>
+                <div class="guide">
+                  <span>快速入口：</span>
+                  <button type="button" class="linkbtn" data-url="https://github.com/vigilancez/TapSay/blob/main/docs/setup-guide.md#5-openai-兼容groq--openai--本地服务">配置教程</button>
+                  <span class="sep">·</span>
+                  <button type="button" class="linkbtn" data-url="https://console.groq.com/keys">Groq 控制台</button>
+                  <span class="sep">·</span>
+                  <button type="button" class="linkbtn" data-url="https://platform.openai.com/api-keys">OpenAI 控制台</button>
                 </div>
               </div>
             </div>
@@ -241,37 +407,66 @@
           <!-- ---------------------------------------------------------- recording -->
           <section class="pane" id="pane-recording">
             <div class="card">
-              <h3>触发键</h3>
-              <div class="row">
-                <label>当前</label>
-                <div class="inline">
-                  <span class="kbd" id="hotkeyName">右 Alt</span>
-                  <button class="ghost" id="btnHotkey">修改</button>
+              <h3>触发键与模式</h3>
+              <label class="check">
+                <input type="checkbox" id="hotkeyEnabled" />
+                启用键盘触发键
+              </label>
+              <div id="primaryHotkeyWrap">
+                <div class="row" id="primaryHotkeyRow">
+                  <label>当前触发键</label>
+                  <div class="inline">
+                    <span class="kbd" id="hotkeyName">右 Alt</span>
+                    <button class="ghost" id="btnHotkey">修改</button>
+                  </div>
+                </div>
+
+                <label style="margin-top: 8px; display: block">触发模式</label>
+                <div class="seg" id="triggerModeChips" style="margin-top: 6px">
+                  <button type="button" data-trigger-mode="hold">仅按住说话</button>
+                  <button type="button" data-trigger-mode="toggle">仅点击开关</button>
+                  <button type="button" data-trigger-mode="hybrid">混合模式</button>
+                </div>
+                <p class="help" id="triggerModeHint" style="margin-top: 6px">按住开始说话，松开立刻上屏，不会误触锁定（短于 250 ms 的误碰会自动静默忽略）。录音中按 Esc 取消。</p>
+
+                <div id="tapThresholdWrap" hidden>
+                  <div class="row">
+                    <label>轻点判定阈值</label>
+                    <input id="tapThreshold" type="range" min="80" max="800" step="10" />
+                    <span class="kbd" id="tapValue" style="min-width: 62px">300 ms</span>
+                  </div>
+                  <p class="help">短于这个时间算「轻点」（锁定录音），长于则算「按住说话」（混合模式下同时供独立 AI 键与硬件控制器共用）。</p>
                 </div>
               </div>
-              <p class="help">按住说话，松开上屏；轻点一下会锁定录音，再按一次结束。录音中按 Esc 取消。</p>
-            </div>
-
-            <div class="card">
-              <h3>轻点 / 长按判定</h3>
-              <div class="row">
-                <label>阈值</label>
-                <input id="tapThreshold" type="range" min="80" max="800" step="10" />
-                <span class="kbd" id="tapValue" style="min-width: 62px">300 ms</span>
-              </div>
-              <p class="help">短于这个时间算「轻点」（锁定录音），长于则算「按住说话」。</p>
+              <p class="help" id="peripheralOnlyHint" hidden>仅外设触发模式：已彻底释放键盘主触发键，不占用任何键盘快捷键；可通过 TapSay Deck 硬件控制器与手机麦克风触发语音输入（硬件按键触发模式可在「硬件控制器」页独立设置）。</p>
             </div>
 
             <div class="card">
               <h3>麦克风</h3>
-              <label>输入设备</label>
-              <select id="micSelect"></select>
-              <div class="mic-test-row">
-                <button type="button" class="ghost sm" id="btnMicTest">测试麦克风</button>
-                <div class="mic-meter" aria-label="麦克风音量"><div class="mic-meter-fill" id="micMeterFill"></div></div>
-                <span class="help" id="micTestHint" style="margin: 0">点击后说话，观察绿色音量条是否跳动</span>
+              <div class="mic-card-body">
+                <div class="mic-card-main">
+                  <label>输入设备</label>
+                  <select id="micSelect"></select>
+                  <div class="mic-test-row">
+                    <button type="button" class="ghost sm" id="btnMicTest">测试麦克风</button>
+                    <span class="help" id="micTestHint" style="margin: 0">点击后说话，观察右侧音量柱是否跳动</span>
+                  </div>
+                  <p class="help">留空使用系统默认麦克风。手机当麦克风在「手机麦克风」页单独开关。</p>
+                </div>
+                <div class="mic-vu-wrap" aria-label="麦克风电平">
+                  <div class="mic-meter" id="micMeter">
+                    <div class="mic-meter-fill" id="micMeterFill"></div>
+                    <div class="mic-meter-segments" aria-hidden="true"></div>
+                    <div class="mic-meter-peak" id="micMeterPeak" aria-hidden="true"></div>
+                  </div>
+                  <div class="mic-vu-ticks" aria-hidden="true">
+                    <span>-3</span>
+                    <span>-20</span>
+                    <span>-37</span>
+                    <span>-54</span>
+                  </div>
+                </div>
               </div>
-              <p class="help">留空使用系统默认麦克风。手机当麦克风在「手机麦克风」页单独开关。</p>
             </div>
           </section>
 
@@ -304,7 +499,7 @@
                   <input id="clipboardRestoreDelay" type="range" min="0" max="2000" step="50" />
                   <span class="kbd" id="clipboardRestoreValue" style="min-width: 72px; text-align: center">200 ms</span>
                 </div>
-                <p class="help">粘贴前备份原剪贴板纯文本、写入时标记不进 Win+V 历史与云同步，发 <code>Ctrl+V</code> 后等待该时间再恢复原文本（兼容 RDP 远程桌面，网络较慢时可适当调大）；拉到 <code>0 ms</code> 表示不恢复原剪贴板。</p>
+                <p class="help">粘贴前备份原剪贴板文字、截图（PNG / DIB，上限 64 MB）与复制/剪切的文件路径，写入时标记不进 Win+V 历史与云同步，发 <code>Ctrl+V</code> 后等待该时间再恢复原内容（全面兼容微软 RDP、ToDesk、向日葵、RustDesk、VMware 等各类远控与虚拟机软件，网络较慢时可适当调大）；拉到 <code>0 ms</code> 表示不恢复原剪贴板。</p>
               </div>
 
               <div id="sendinputOptions" style="margin-top: 12px" hidden>
@@ -313,6 +508,7 @@
                   Win11 记事本 / RichEditD2DPT 直插兼容（推荐）
                 </label>
                 <p class="help">使用 <code>SendInput + Unicode</code> 直接输入，不碰剪贴板；检测到本机 Win11 记事本（<code>RichEditD2DPT</code>）时改用原生 <code>EM_REPLACESEL</code> 直插，避免英文键盘下中文变方格子。</p>
+                <p class="help">提示：微软 RDP 远程桌面原生支持此模式；但 ToDesk、向日葵、RustDesk、VMware 等远控与虚拟机软件通常只转发物理按键、不转发 Unicode 虚拟键（<code>VK_PACKET</code>），这类远控场景请使用「剪贴板粘贴」模式。</p>
               </div>
             </div>
 
@@ -337,19 +533,43 @@
           <!-- -------------------------------------------------------------- AI -->
           <section class="pane" id="pane-ai">
             <div class="card">
-              <h3>独立触发键</h3>
+              <h3>触发方式</h3>
               <label class="check">
                 <input type="checkbox" id="aiEnabled" />
-                启用 AI 整理（按专用触发键说话时自动润色）
+                启用 AI 整理
               </label>
-              <div class="row" style="margin-top: 10px">
-                <label>AI 触发键</label>
-                <div class="inline">
-                  <span class="kbd" id="aiHotkeyName">右 Ctrl</span>
-                  <button type="button" class="ghost" id="btnAiHotkey">修改</button>
+              <label class="check">
+                <input type="checkbox" id="aiKeyboardEnabled" />
+                启用键盘触发键
+              </label>
+
+              <p class="help" id="aiPeripheralOnlyHint" hidden>仅外设模式：不占用任何键盘 AI 快捷键（右 Ctrl 彻底释放，主触发键保持纯语音输入）；开启 AI 整理后通过手机麦克风「AI 整理说话」、TapSay Deck 硬件控制器「AI 键」及「识别历史」重新整理来触发。</p>
+
+              <div id="aiKeyboardConfigWrap">
+                <label style="margin-top: 2px">键盘触发方式</label>
+                <div class="seg" id="aiTriggerModeChips" style="margin-top: 6px">
+                  <button type="button" data-ai-trigger-mode="dedicated">独立触发键</button>
+                  <button type="button" data-ai-trigger-mode="shared">合并到主触发键</button>
                 </div>
+
+                <div id="aiDedicatedWrap" style="margin-top: 10px">
+                  <div class="row" id="aiDedicatedKeyRow">
+                    <label>AI 触发键</label>
+                    <div class="inline">
+                      <span class="kbd" id="aiHotkeyName">右 Ctrl</span>
+                      <button type="button" class="ghost" id="btnAiHotkey">修改</button>
+                    </div>
+                  </div>
+                  <label style="margin-top: 8px; display: block">触发模式</label>
+                  <div class="seg" id="aiPressModeChips" style="margin-top: 6px">
+                    <button type="button" data-ai-press-mode="hold">仅按住说话</button>
+                    <button type="button" data-ai-press-mode="toggle">仅点击开关</button>
+                    <button type="button" data-ai-press-mode="hybrid">混合模式</button>
+                  </div>
+                </div>
+
+                <p class="help" id="aiTriggerHint" style="margin-top: 8px">主触发键保持原样零延迟秒上屏；按独立 AI 触发键说话，松开后自动经大模型去口头禅、纠错并整理后上屏（失败或超时自动回退原文，绝不丢字）。</p>
               </div>
-              <p class="help">主触发键保持原样零延迟秒上屏；按住 AI 触发键说话，松开后自动经大模型去口头禅、纠错并整理后上屏（失败或超时自动回退原文，绝不丢字）。</p>
             </div>
 
             <div class="card">
@@ -461,6 +681,164 @@
             </div>
           </section>
 
+          <!-- --------------------------------------------------------- hardware -->
+          <section class="pane" id="pane-hardware">
+            <!-- Card 1: Centered Hardware Stage & Live Callouts -->
+            <div class="card hw-stage-card">
+              <div class="hw-status-row hw-status-center">
+                <span class="hw-badge" id="hwConnBadge"><i></i><span id="hwConnText">未检测到控制器</span></span>
+                <span class="help" id="hwDevMeta" style="margin: 0"></span>
+              </div>
+
+              <div class="hw-stage-grid" aria-label="TapSay Deck 实时状态">
+                <div class="hw-deck-shell" aria-hidden="true"></div>
+
+                <!-- Row 1: Rotary Knob -->
+                <button type="button" class="hw-callout hw-callout-left hw-r1" id="hwCallKnobSpin" data-hw-jump="knob_cw">
+                  <span class="hw-callout-text">
+                    <span class="hw-callout-k">旋钮旋转</span>
+                    <strong class="hw-callout-v" id="hwCallKnobSpinVal">系统音量 ±</strong>
+                  </span>
+                  <span class="hw-leader"><i></i></span>
+                </button>
+
+                <div class="hw-deck-cell hw-deck-cell-knob hw-r1">
+                  <div class="hw-knob-wrap" id="hwVisKnob" title="多功能旋钮">
+                    <div class="hw-knob-ring"></div>
+                    <div class="hw-knob-cap">
+                      <span class="hw-knob-dir" id="hwVisDir"></span>
+                    </div>
+                  </div>
+                </div>
+
+                <button type="button" class="hw-callout hw-callout-right hw-r1" id="hwCallKnobPress" data-hw-jump="knob_press">
+                  <span class="hw-leader"><i></i></span>
+                  <span class="hw-callout-text">
+                    <span class="hw-callout-k">旋钮按压</span>
+                    <strong class="hw-callout-v" id="hwCallKnobPressVal">Enter</strong>
+                  </span>
+                </button>
+
+                <!-- Row 2: Key 1 (Top · Circle) -->
+                <button type="button" class="hw-callout hw-callout-left hw-r2" id="hwCallK1" data-hw-jump="key1">
+                  <span class="hw-callout-text">
+                    <span class="hw-callout-k">圆形键 · 按键 1</span>
+                    <strong class="hw-callout-v" id="hwCallK1Val">重新上屏</strong>
+                  </span>
+                  <span class="hw-leader"><i></i></span>
+                </button>
+
+                <div class="hw-deck-cell hw-r2">
+                  <div class="hw-key" id="hwVisK1" title="圆形键 · 按键 1">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="12" cy="12" r="8.6"/></svg>
+                  </div>
+                </div>
+
+                <!-- Row 3: Key 2 (Middle · AI) -->
+                <div class="hw-deck-cell hw-r3">
+                  <div class="hw-key hw-key-ai" id="hwVisK2" title="AI 键 · 按键 2">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M10.8 1.5L13.6 8.4L20.5 11.2L13.6 14L10.8 20.9L8 14L1.1 11.2L8 8.4Z"/><circle cx="19.2" cy="4.8" r="2.0"/></svg>
+                  </div>
+                </div>
+
+                <button type="button" class="hw-callout hw-callout-right hw-r3" id="hwCallK2" data-hw-jump="key2">
+                  <span class="hw-leader"><i></i></span>
+                  <span class="hw-callout-text">
+                    <span class="hw-callout-k">AI 键 · 按键 2</span>
+                    <strong class="hw-callout-v" id="hwCallK2Val">语音输入 + AI 整理</strong>
+                  </span>
+                </button>
+
+                <!-- Row 4: Key 3 (Bottom · Waveform) -->
+                <button type="button" class="hw-callout hw-callout-left hw-r4" id="hwCallK3" data-hw-jump="key3">
+                  <span class="hw-callout-text">
+                    <span class="hw-callout-k">声波键 · 按键 3</span>
+                    <strong class="hw-callout-v" id="hwCallK3Val">语音输入</strong>
+                  </span>
+                  <span class="hw-leader"><i></i></span>
+                </button>
+
+                <div class="hw-deck-cell hw-deck-cell-last hw-r4">
+                  <div class="hw-key hw-key-speak" id="hwVisK3" title="声波键 · 按键 3">
+                    <svg width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="3.4" y1="8.2" x2="3.4" y2="15.8"/><line x1="8.2" y1="5.0" x2="8.2" y2="19.0"/><line x1="13.0" y1="2.0" x2="13.0" y2="22.0"/><line x1="17.8" y1="5.0" x2="17.8" y2="19.0"/><line x1="22.6" y1="8.2" x2="22.6" y2="15.8"/></svg>
+                  </div>
+                </div>
+              </div>
+
+              <p class="help hw-stage-note">USB Vendor HID 直连，无需键盘钩子即可 100% 穿透远程桌面（RDP）与虚拟机。按下实物按键或拧动旋钮会实时点亮图示与标注。</p>
+            </div>
+
+            <!-- Card 2: Basic & LED Settings -->
+            <div class="card hw-settings-card">
+              <h3>基础与状态灯</h3>
+              <div class="hw-setting-list">
+                <div class="hw-setting-item">
+                  <label class="check">
+                    <input type="checkbox" id="hwEnabled" />
+                    <span class="hw-setting-copy">
+                      <span>启用 USB 硬件控制器（TapSay Deck）</span>
+                    </span>
+                  </label>
+                </div>
+
+                <div class="hw-setting-item">
+                  <label class="check">
+                    <input type="checkbox" id="hwInvertKnob" />
+                    <span class="hw-setting-copy">
+                      <span>反转旋钮顺/逆时针方向</span>
+                    </span>
+                  </label>
+                </div>
+
+                <div class="hw-setting-item">
+                  <label class="check">
+                    <input type="checkbox" id="hwLedEnabled" />
+                    <span class="hw-setting-copy">
+                      <span>启用旋钮底圈 RGB 状态灯联动</span>
+                      <small>待机冰蓝 · 录音深蓝 · AI 紫 · 上屏绿</small>
+                    </span>
+                  </label>
+                </div>
+
+                <div class="hw-setting-item hw-brightness-row">
+                  <label class="hw-brightness-label" for="hwLedBrightness">氛围灯亮度</label>
+                  <div class="inline" style="flex: 1">
+                    <input id="hwLedBrightness" type="range" min="0" max="100" step="5" style="flex: 1" />
+                    <span class="help" id="hwLedBrightnessVal" style="margin: 0; min-width: 38px; text-align: right">35%</span>
+                    <button type="button" class="ghost sm" id="btnTestHwLed">测试灯效</button>
+                  </div>
+                </div>
+              </div>
+
+              <details class="advanced hw-advanced">
+                <summary>高级灯珠选项</summary>
+                <div class="hw-advanced-body">
+                  <label class="check">
+                    <input type="checkbox" id="hwSwapRg" />
+                    <span class="hw-setting-copy">
+                      <span>修正灯珠色序（微雪 RP2040-Zero 红绿通道互换）</span>
+                      <small>仅在测试灯效红绿颜色颠倒时勾选</small>
+                    </span>
+                  </label>
+                </div>
+              </details>
+            </div>
+
+            <!-- Card 3: Knob & Key Mapping (Physical Top-to-Bottom Order) -->
+            <div class="card">
+              <h3>旋钮与按键自定义映射</h3>
+              <label style="margin-top: 2px">语音按键触发模式</label>
+              <div class="seg" id="hwTriggerModeChips">
+                <button type="button" data-hw-trigger-mode="hold">仅按住说话</button>
+                <button type="button" data-hw-trigger-mode="toggle">仅点击开关</button>
+                <button type="button" data-hw-trigger-mode="hybrid">混合模式</button>
+              </div>
+              <p class="help" id="hwTriggerModeHint">作用于硬件控制器上绑定为「语音输入」和「语音输入 + AI 整理」的实体按键，与键盘触发模式相互独立。</p>
+              <p class="help">按控制器从上到下的实体顺序排列，保存后立即生效，无需重刷固件。快捷键支持组合键写法，例如 <code>Enter</code>、<code>Win+D</code>、<code>Ctrl+Shift+V</code>。</p>
+              <div class="hw-map-list" id="hwMapList"></div>
+            </div>
+          </section>
+
           <!-- ---------------------------------------------------------- history -->
           <section class="pane active" id="pane-history">
             <div class="card">
@@ -475,7 +853,10 @@
                     <option value="0">不限</option>
                   </select>
                 </div>
-                <button class="ghost danger" id="btnClearHistory">清空历史</button>
+                <div class="inline history-bar-right">
+                  <span class="history-count" id="historyCount">共 0 条</span>
+                  <button class="ghost danger" id="btnClearHistory">清空历史</button>
+                </div>
               </div>
             </div>
             <div class="history" id="historyList"></div>
@@ -524,6 +905,36 @@
                   <button type="button" class="ghost" id="btnCancelImport">取消</button>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <!-- ---------------------------------------------------------- network -->
+          <section class="pane" id="pane-network">
+            <div class="card">
+              <div class="asr-card-head">
+                <h3>全局代理</h3>
+                <div class="asr-card-actions">
+                  <span class="help asr-test-msg" id="proxyTestResult" hidden></span>
+                  <button type="button" class="ghost sm" id="btnTestProxy">测试代理</button>
+                </div>
+              </div>
+              <label class="check">
+                <input type="checkbox" id="netProxyEnabled" />
+                启用全局代理
+              </label>
+
+              <label style="margin-top: 2px">代理协议</label>
+              <div class="seg" id="netProxyTypeChips">
+                <button type="button" data-proxy-type="http">HTTP</button>
+                <button type="button" data-proxy-type="socks5">SOCKS5</button>
+              </div>
+
+              <div class="row">
+                <label>代理地址</label>
+                <input id="netProxyUrl" type="text" spellcheck="false" placeholder="127.0.0.1:7890（或 http://127.0.0.1:7890）" />
+              </div>
+              <p class="help">开启后，全部云端识别服务（豆包 / 千问 / Gemini / Deepgram / OpenAI &amp; Groq）、AI 整理与检查更新统一经此代理联网；本机地址（<code>127.0.0.1</code> / <code>localhost</code>）始终自动直连绕过。</p>
+              <p class="help">HTTP 与 SOCKS5 均支持全链路（含 WebSocket 与 HTTP 接口）及 <code>账号:密码@主机:端口</code> 认证；直接粘贴带 <code>http://</code> 或 <code>socks5://</code> 前缀的地址会自动识别协议，不自动读取 Windows 系统代理。</p>
             </div>
           </section>
 
@@ -617,6 +1028,19 @@
               </div>
               <p class="help" id="updateStatus" hidden></p>
               <div class="kv"><span>数据目录</span><code class="block" id="dataDir">—</code></div>
+              <div class="kv">
+                <span>项目链接</span>
+                <div class="inline">
+                  <button type="button" class="ghost sm about-link-btn" data-url="https://vigilancez.github.io/TapSay/" title="https://vigilancez.github.io/TapSay/">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><line x1="3.6" y1="9" x2="20.4" y2="9"/><line x1="3.6" y1="15" x2="20.4" y2="15"/></svg>
+                    <span>官方网站 ↗</span>
+                  </button>
+                  <button type="button" class="ghost sm about-link-btn" data-url="https://github.com/vigilancez/TapSay" title="https://github.com/vigilancez/TapSay">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.5 1.4-4.5-2.3-6.3-2.8m12.6 5.6v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.7-1.4 5.7-6.2a4.8 4.8 0 0 0-1.3-3.4 4.5 4.5 0 0 0-.1-3.3s-1.1-.3-3.5 1.3a12 12 0 0 0-6.4 0C6.8 3.1 5.7 3.4 5.7 3.4a4.5 4.5 0 0 0-.1 3.3 4.8 4.8 0 0 0-1.3 3.4c0 4.8 2.9 5.9 5.7 6.2-.6.5-.6 1.2-.5 2v3.5"/></svg>
+                    <span>GitHub ↗</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div class="card">
@@ -626,7 +1050,7 @@
                 <li>轻点触发键锁定录音，再按一次结束并上屏。</li>
                 <li>录音中按 Esc 取消，不输出任何文字。</li>
                 <li>手机和电脑同时触发时，先开始的优先，另一方会被忽略。</li>
-                <li>默认采用隐身剪贴板粘贴（不进 Win+V 历史、粘贴后自动恢复原文本，兼容 RDP 远程桌面），也可在「文本处理」切换为纯模拟键盘（SendInput）模式。</li>
+                <li>默认采用隐身剪贴板粘贴（不进 Win+V 历史、粘贴后自动恢复原文字/截图/文件，全面兼容 RDP、ToDesk、向日葵、VMware 等远控与虚拟机），也可在「文本处理」切换为纯模拟键盘（SendInput）模式。</li>
               </ul>
             </div>
 
