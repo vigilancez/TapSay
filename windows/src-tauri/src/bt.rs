@@ -17,15 +17,15 @@
 use std::mem::size_of;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use tokio::sync::oneshot;
 use windows_sys::core::GUID;
 use windows_sys::Win32::Networking::WinSock::{
-    accept, bind, closesocket, getsockname, listen, recv, send, socket, WSACleanup, WSAGetLastError,
-    WSASetServiceW, WSAStartup, CSADDR_INFO, INVALID_SOCKET, RNRSERVICE_DELETE,
-    RNRSERVICE_REGISTER, SOCKET, SOCKET_ADDRESS, SOCK_STREAM, WSADATA, WSAQUERYSETW,
+    accept, bind, closesocket, getsockname, listen, recv, send, shutdown, socket, WSACleanup,
+    WSAGetLastError, WSASetServiceW, WSAStartup, CSADDR_INFO, INVALID_SOCKET, RNRSERVICE_DELETE,
+    RNRSERVICE_REGISTER, SD_BOTH, SOCKET, SOCKET_ADDRESS, SOCK_STREAM, WSADATA, WSAQUERYSETW,
 };
 
 use crate::engine::{Msg, RemoteMsg};
@@ -84,6 +84,7 @@ impl Default for SockAddrBth {
 pub struct BtHandle {
     stop: Arc<AtomicBool>,
     listen_sock: Arc<AtomicUsize>,
+    active_clients: Arc<Mutex<Vec<Arc<AtomicUsize>>>>,
     thread: Option<JoinHandle<()>>,
     pub channel: u32,
 }
@@ -95,6 +96,20 @@ impl Drop for BtHandle {
         if sock != INVALID_SOCKET && sock != 0 {
             unsafe {
                 closesocket(sock);
+            }
+        }
+        // Wake all connected Bluetooth clients via shutdown(SD_BOTH); each client thread
+        // closes its own socket handle exactly once on exit (no double-close).
+        let clients = {
+            let guard = self.active_clients.lock().unwrap();
+            guard.clone()
+        };
+        for c in clients {
+            let s = c.load(Ordering::Acquire);
+            if s != INVALID_SOCKET && s != 0 {
+                unsafe {
+                    shutdown(s, SD_BOTH);
+                }
             }
         }
         if let Some(t) = self.thread.take() {
@@ -207,13 +222,15 @@ fn start_listener(shared: Arc<Shared>) -> Result<BtHandle, String> {
         let channel = bind_addr.port;
         let stop = Arc::new(AtomicBool::new(false));
         let listen_sock = Arc::new(AtomicUsize::new(sock));
+        let active_clients: Arc<Mutex<Vec<Arc<AtomicUsize>>>> = Arc::new(Mutex::new(Vec::new()));
         let stop_bg = stop.clone();
         let listen_bg = listen_sock.clone();
+        let clients_bg = active_clients.clone();
 
         let thread = std::thread::Builder::new()
             .name("bt-bridge".into())
             .spawn(move || {
-                accept_loop(sock, bind_addr, shared, stop_bg, listen_bg);
+                accept_loop(sock, bind_addr, shared, stop_bg, listen_bg, clients_bg);
             })
             .map_err(|e| {
                 closesocket(sock);
@@ -224,6 +241,7 @@ fn start_listener(shared: Arc<Shared>) -> Result<BtHandle, String> {
         Ok(BtHandle {
             stop,
             listen_sock,
+            active_clients,
             thread: Some(thread),
             channel,
         })
@@ -271,6 +289,7 @@ fn accept_loop(
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
     listen_sock: Arc<AtomicUsize>,
+    active_clients: Arc<Mutex<Vec<Arc<AtomicUsize>>>>,
 ) {
     let sdp_ok = unsafe { set_sdp_service(&mut bound, true) };
     if !sdp_ok {
@@ -300,10 +319,17 @@ fn accept_loop(
 
         let addr = { peer.bt_addr };
         log::info(&format!("Bluetooth client connected ({addr:012X})"));
+        let client_slot = Arc::new(AtomicUsize::new(client));
+        {
+            let mut guard = active_clients.lock().unwrap();
+            guard.push(client_slot.clone());
+        }
         let shared_c = shared.clone();
+        let stop_c = stop.clone();
+        let clients_c = active_clients.clone();
         let _ = std::thread::Builder::new()
             .name("bt-client".into())
-            .spawn(move || handle_client(client, addr, shared_c));
+            .spawn(move || handle_client(client, client_slot, addr, shared_c, stop_c, clients_c));
     }
 
     if sdp_ok {
@@ -355,23 +381,49 @@ fn send_json(sock: SOCKET, payload: &serde_json::Value) -> bool {
     write_all(sock, &frame)
 }
 
-fn handle_client(sock: SOCKET, addr: u64, shared: Arc<Shared>) {
+fn handle_client(
+    sock: SOCKET,
+    client_slot: Arc<AtomicUsize>,
+    addr: u64,
+    shared: Arc<Shared>,
+    stop: Arc<AtomicBool>,
+    active_clients: Arc<Mutex<Vec<Arc<AtomicUsize>>>>,
+) {
+    let cleanup = |slot: &Arc<AtomicUsize>, list: &Arc<Mutex<Vec<Arc<AtomicUsize>>>>| {
+        let s = slot.swap(INVALID_SOCKET, Ordering::AcqRel);
+        {
+            let mut guard = list.lock().unwrap();
+            guard.retain(|entry| !Arc::ptr_eq(entry, slot));
+        }
+        if s != INVALID_SOCKET && s != 0 {
+            unsafe {
+                closesocket(s);
+            }
+        }
+    };
+
+    if stop.load(Ordering::Acquire) {
+        cleanup(&client_slot, &active_clients);
+        return;
+    }
+
     let hello = serde_json::json!({
         "t": "ready",
         "v": 1,
         "name": computer_name(),
     });
     if !send_json(sock, &hello) {
-        unsafe {
-            closesocket(sock);
-        }
+        cleanup(&client_slot, &active_clients);
         return;
     }
 
     let mut in_session = false;
     let mut len_buf = [0u8; 4];
 
-    while read_exact(sock, &mut len_buf) {
+    while !stop.load(Ordering::Acquire) && read_exact(sock, &mut len_buf) {
+        if stop.load(Ordering::Acquire) {
+            break;
+        }
         let len = u32::from_be_bytes(len_buf) as usize;
         if len == 0 || len > MAX_FRAME_LEN {
             log::warn(&format!("Bluetooth client sent invalid frame length {len}"));
@@ -437,12 +489,18 @@ fn handle_client(sock: SOCKET, addr: u64, shared: Arc<Shared>) {
         }
     }
 
+    let revoked = stop.load(Ordering::Acquire);
     if in_session {
-        let _ = shared.engine_tx.send(Msg::Remote(RemoteMsg::Stop));
+        if revoked {
+            let _ = shared.engine_tx.send(Msg::Remote(RemoteMsg::Cancel));
+        } else {
+            let _ = shared.engine_tx.send(Msg::Remote(RemoteMsg::Stop));
+        }
     }
-    unsafe {
-        closesocket(sock);
-    }
+    cleanup(&client_slot, &active_clients);
     let _ = null::<u8>();
-    log::info(&format!("Bluetooth client disconnected ({addr:012X})"));
+    log::info(&format!(
+        "Bluetooth client disconnected ({addr:012X}){}",
+        if revoked { " (stopped)" } else { "" }
+    ));
 }

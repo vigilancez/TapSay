@@ -4,6 +4,8 @@
 //! This is a batch protocol: the whole utterance is uploaded once the key is released, so
 //! there are no partial results — the overlay shows "识别中…" until the text arrives.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -19,10 +21,17 @@ pub async fn run_session(
     proxy: String,
     mut audio_rx: UnboundedReceiver<Vec<i16>>,
     events: tokio::sync::mpsc::UnboundedSender<AsrEvent>,
+    cancelled: Arc<AtomicBool>,
 ) {
     let mut pcm: Vec<i16> = Vec::new();
     while let Some(chunk) = audio_rx.recv().await {
+        if cancelled.load(Ordering::SeqCst) {
+            return;
+        }
         pcm.extend_from_slice(&chunk);
+    }
+    if cancelled.load(Ordering::SeqCst) {
+        return;
     }
     if pcm.is_empty() {
         let _ = events.send(AsrEvent::Final(String::new()));
@@ -175,5 +184,37 @@ mod tests {
     fn parses_json_and_plain_text() {
         assert_eq!(parse_text(r#"{"text":"你好"}"#), "你好");
         assert_eq!(parse_text("  你好  "), "你好");
+    }
+
+    #[tokio::test]
+    async fn cancelled_session_never_uploads_audio() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hits = Arc::new(AtomicBool::new(false));
+        let hits_bg = hits.clone();
+        let server = tokio::spawn(async move {
+            if listener.accept().await.is_ok() {
+                hits_bg.store(true, Ordering::SeqCst);
+            }
+        });
+
+        let cfg = OpenAiConfig {
+            base_url: format!("http://127.0.0.1:{port}/v1"),
+            api_key: String::new(),
+            model: "whisper-1".into(),
+            language: "zh".into(),
+        };
+        let (audio_tx, audio_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel();
+        let cancelled = Arc::new(AtomicBool::new(false));
+
+        audio_tx.send(vec![1200i16; 1600]).unwrap();
+        cancelled.store(true, Ordering::SeqCst);
+        drop(audio_tx);
+
+        run_session(cfg, Vec::new(), String::new(), audio_rx, ev_tx, cancelled).await;
+        assert!(ev_rx.try_recv().is_err());
+        assert!(!hits.load(Ordering::SeqCst));
+        server.abort();
     }
 }

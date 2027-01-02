@@ -8,6 +8,9 @@ const TIME_FMT: &str = "%Y-%m-%d %H:%M:%S";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HistoryItem {
+    /// Stable unique identifier used for safe re-polish and single-item deletion.
+    #[serde(default)]
+    pub id: String,
     pub text: String,
     /// Original unpolished ASR text when this item was processed by AI polish.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -27,11 +30,21 @@ fn path() -> PathBuf {
     crate::config::data_dir().join("history.json")
 }
 
+fn ensure_id(item: &mut HistoryItem) {
+    if item.id.trim().is_empty() {
+        item.id = uuid::Uuid::new_v4().to_string();
+    }
+}
+
 pub fn load() -> Vec<HistoryItem> {
-    match std::fs::read_to_string(path()) {
+    let mut items: Vec<HistoryItem> = match std::fs::read_to_string(path()) {
         Ok(s) => serde_json::from_str(s.trim_start_matches('\u{feff}')).unwrap_or_default(),
         Err(_) => Vec::new(),
+    };
+    for item in &mut items {
+        ensure_id(item);
     }
+    items
 }
 
 fn save(items: &[HistoryItem]) {
@@ -78,10 +91,11 @@ pub fn prune(items: &mut Vec<HistoryItem>, limit: usize, retention_days: u32) ->
 
 pub fn push(
     items: &mut Vec<HistoryItem>,
-    item: HistoryItem,
+    mut item: HistoryItem,
     limit: usize,
     retention_days: u32,
 ) {
+    ensure_id(&mut item);
     items.insert(0, item);
     prune_with_now(items, limit, retention_days, Local::now().naive_local());
     save(items);
@@ -92,16 +106,36 @@ pub fn clear(items: &mut Vec<HistoryItem>) {
     save(items);
 }
 
-/// Updates an existing history entry with a newly polished result while always preserving
-/// its original unpolished text, then persists to disk.
-pub fn update_polished(
+/// Removes a single history entry by its stable `id`, then persists to disk.
+pub fn remove_by_id(items: &mut Vec<HistoryItem>, id: &str) -> bool {
+    let id = id.trim();
+    if id.is_empty() {
+        return false;
+    }
+    let before = items.len();
+    items.retain(|entry| entry.id != id);
+    if items.len() != before {
+        save(items);
+        true
+    } else {
+        false
+    }
+}
+
+/// Updates an existing history entry matched by its stable `id` with a newly polished
+/// result while always preserving its original unpolished text, then persists to disk.
+pub fn update_polished_by_id(
     items: &mut [HistoryItem],
-    index: usize,
+    id: &str,
     raw_text: String,
     polished_text: String,
     preset: String,
 ) -> bool {
-    let Some(entry) = items.get_mut(index) else {
+    let id = id.trim();
+    if id.is_empty() {
+        return false;
+    }
+    let Some(entry) = items.iter_mut().find(|e| e.id == id) else {
         return false;
     };
     entry.raw_text = Some(raw_text);
@@ -121,7 +155,7 @@ pub fn merge(
     retention_days: u32,
 ) -> usize {
     let mut added = 0usize;
-    for entry in incoming {
+    for mut entry in incoming {
         let exists = items.iter().any(|existing| {
             existing.at == entry.at
                 && existing.text == entry.text
@@ -129,6 +163,7 @@ pub fn merge(
                 && existing.ms == entry.ms
         });
         if !exists {
+            ensure_id(&mut entry);
             items.push(entry);
             added += 1;
         }
@@ -145,6 +180,7 @@ mod tests {
 
     fn item(at: &str) -> HistoryItem {
         HistoryItem {
+            id: uuid::Uuid::new_v4().to_string(),
             text: "hi".into(),
             raw_text: None,
             ai_preset: None,
@@ -152,6 +188,27 @@ mod tests {
             source: "pc".into(),
             ms: 1000,
         }
+    }
+
+    #[test]
+    fn update_polished_by_id_tracks_item_after_prepend() {
+        let mut target = item("2026-12-25 10:00:00");
+        target.id = "item-a".into();
+        target.text = "original A".into();
+        let mut newer = item("2026-12-25 10:01:00");
+        newer.id = "item-b".into();
+        newer.text = "original B".into();
+
+        // Simulate a new dictation prepended to index 0 while item-a was being polished.
+        let mut items = [newer, target];
+        let found = items.iter_mut().find(|e| e.id == "item-a").unwrap();
+        found.raw_text = Some("original A".into());
+        found.text = "polished A".into();
+
+        assert_eq!(items[0].id, "item-b");
+        assert_eq!(items[0].text, "original B");
+        assert_eq!(items[1].id, "item-a");
+        assert_eq!(items[1].text, "polished A");
     }
 
     #[test]

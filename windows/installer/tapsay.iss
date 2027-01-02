@@ -1,7 +1,7 @@
 ; TapSay Installer Script (Inno Setup 6)
 ; Automatically switches between Simplified Chinese and English based on Windows UI language.
 #define MyAppName "TapSay"
-#define MyAppVersion "2.0.1"
+#define MyAppVersion "2.0.2"
 #define MyAppPublisher "TapSay"
 #define MyAppURL "https://github.com/vigilancez/TapSay"
 #define MyAppExeName "TapSay.exe"

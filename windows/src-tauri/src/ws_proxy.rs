@@ -106,14 +106,39 @@ pub fn redact_proxy_url(raw: &str) -> String {
     }
 }
 
+/// Strips embedded credentials (`user:pass@`) from a proxy URL while keeping scheme and `host:port`,
+/// used when exporting settings backups without credentials.
+pub fn strip_proxy_credentials(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let (scheme, rest) = match trimmed.split_once("://") {
+        Some((s, r)) => (Some(s), r),
+        None => (None, trimmed),
+    };
+    let (authority, suffix) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    let clean_auth = match authority.rsplit_once('@') {
+        Some((_, host_port)) => host_port,
+        None => authority,
+    };
+    match scheme {
+        Some(s) => format!("{s}://{clean_auth}{suffix}"),
+        None => format!("{clean_auth}{suffix}"),
+    }
+}
+
 fn parse_proxy(raw: &str) -> anyhow::Result<ParsedProxy> {
     let trimmed = raw.trim();
     let safe = redact_proxy_url(trimmed);
     anyhow::ensure!(!trimmed.is_empty(), "代理地址为空");
     let (scheme, rest) = if let Some(r) = trimmed.strip_prefix("http://") {
         (ProxyScheme::Http, r)
-    } else if let Some(r) = trimmed.strip_prefix("https://") {
-        (ProxyScheme::Http, r)
+    } else if trimmed.starts_with("https://") {
+        anyhow::bail!("暂不支持 HTTPS 加密代理，请改用 HTTP 或 SOCKS5 代理：{safe}");
     } else if let Some(r) = trimmed.strip_prefix("socks5://") {
         (ProxyScheme::Socks5, r)
     } else if let Some(r) = trimmed.strip_prefix("socks5h://") {
@@ -339,15 +364,13 @@ pub fn build_http_client(
         builder = builder.user_agent(ua);
     }
     let proxy_trimmed = proxy_url.trim();
-    if is_loopback_url(target_url) {
+    if proxy_trimmed.is_empty() || is_loopback_url(target_url) {
         builder = builder.no_proxy();
-    } else if !proxy_trimmed.is_empty() {
+    } else {
         let parsed = parse_proxy(proxy_trimmed)?;
         match parsed.scheme {
             ProxyScheme::Http => {
-                let normalized = if proxy_trimmed.starts_with("http://")
-                    || proxy_trimmed.starts_with("https://")
-                {
+                let normalized = if proxy_trimmed.starts_with("http://") {
                     proxy_trimmed.to_string()
                 } else {
                     format!("http://{proxy_trimmed}")
@@ -608,6 +631,31 @@ mod tests {
     fn rejects_missing_port_or_unknown_scheme() {
         assert!(parse_proxy("http://127.0.0.1").is_err());
         assert!(parse_proxy("ftp://127.0.0.1:21").is_err());
+        let err = parse_proxy("https://alice:s3cr3t@127.0.0.1:7890")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("HTTPS"));
+        assert!(!err.contains("s3cr3t"));
+    }
+
+    #[test]
+    fn strips_proxy_credentials_cleanly() {
+        assert_eq!(
+            strip_proxy_credentials("http://alice:s3cr3t@127.0.0.1:7890"),
+            "http://127.0.0.1:7890"
+        );
+        assert_eq!(
+            strip_proxy_credentials("socks5://bob:pw@proxy.example.com:1080/"),
+            "socks5://proxy.example.com:1080/"
+        );
+        assert_eq!(
+            strip_proxy_credentials("alice:pw@127.0.0.1:7890"),
+            "127.0.0.1:7890"
+        );
+        assert_eq!(
+            strip_proxy_credentials("127.0.0.1:7890"),
+            "127.0.0.1:7890"
+        );
     }
 
     #[test]

@@ -472,6 +472,8 @@ fn send_led_report(h: HANDLE, out_len: usize, cmd: LedCmd, shared: &Arc<Shared>)
                 GetOverlappedResult(h, &ov, &mut written, 0) != 0
             } else {
                 CancelIoEx(h, &ov);
+                // Must wait until the kernel finishes cancelling before releasing stack `ov` & `buf`.
+                let _ = GetOverlappedResult(h, &ov, &mut written, 1);
                 false
             }
         } else {

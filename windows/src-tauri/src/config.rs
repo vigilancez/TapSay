@@ -570,6 +570,8 @@ pub struct Config {
     pub rdp_hotkey_compat: bool,
     /// Input device name; empty = system default
     pub mic_device: String,
+    /// Whether recognized transcripts and phone direct text are persisted to local history.
+    pub history_enabled: bool,
     pub history_limit: usize,
     /// Auto-delete history entries older than this many days (0 = keep forever).
     pub history_retention_days: u32,
@@ -611,6 +613,7 @@ impl Default for Config {
             run_as_admin: false,
             rdp_hotkey_compat: false,
             mic_device: String::new(),
+            history_enabled: true,
             history_limit: 500,
             history_retention_days: 30,
             lan_enabled: false,

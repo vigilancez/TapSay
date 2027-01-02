@@ -128,6 +128,7 @@ fn main() {
             commands::save_config,
             commands::list_mics,
             commands::clear_history,
+            commands::delete_history_item,
             commands::reset_pairing,
             commands::retype,
             commands::begin_hotkey_capture,

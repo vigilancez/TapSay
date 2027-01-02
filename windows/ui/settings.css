@@ -1157,6 +1157,23 @@ button.ghost.sm {
   font-size: 12px;
 }
 
+button.ghost.sm.hitem-del {
+  padding: 4px 8px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+button.ghost.sm.hitem-del:hover {
+  color: var(--err);
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.1);
+}
+
+#historyRetentionRow.is-disabled {
+  opacity: 0.48;
+}
+
 .hitem-detail {
   margin-top: 10px;
   padding-top: 10px;

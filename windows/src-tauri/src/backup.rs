@@ -66,6 +66,8 @@ pub struct PortableSettings {
     #[serde(default)]
     pub rdp_hotkey_compat: bool,
     pub mic_device: String,
+    #[serde(default = "default_true")]
+    pub history_enabled: bool,
     pub history_limit: usize,
     pub history_retention_days: u32,
     pub theme: String,
@@ -91,6 +93,7 @@ impl From<&Config> for PortableSettings {
             remove_trailing_period: cfg.remove_trailing_period,
             rdp_hotkey_compat: cfg.rdp_hotkey_compat,
             mic_device: cfg.mic_device.clone(),
+            history_enabled: cfg.history_enabled,
             history_limit: cfg.history_limit,
             history_retention_days: cfg.history_retention_days,
             theme: cfg.theme.clone(),
@@ -122,6 +125,7 @@ impl PortableSettings {
         cfg.remove_trailing_period = self.remove_trailing_period;
         cfg.rdp_hotkey_compat = self.rdp_hotkey_compat;
         cfg.mic_device = self.mic_device.clone();
+        cfg.history_enabled = self.history_enabled;
         cfg.history_limit = self.history_limit.clamp(20, 5000);
         cfg.history_retention_days = if matches!(self.history_retention_days, 0 | 7 | 30) {
             self.history_retention_days
@@ -176,12 +180,20 @@ pub struct BackupPreview {
 }
 
 pub fn build_backup(cfg: &Config, history: &[HistoryItem], opts: &ExportOptions) -> BackupFile {
+    let settings = opts.settings.then(|| {
+        let mut s = PortableSettings::from(cfg);
+        if !opts.asr {
+            // Strip embedded proxy username/password when exporting without credentials (#15).
+            s.network.proxy_url = crate::ws_proxy::strip_proxy_credentials(&s.network.proxy_url);
+        }
+        s
+    });
     BackupFile {
         format: BACKUP_FORMAT.into(),
         version: BACKUP_VERSION,
         exported_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
         app_version: env!("CARGO_PKG_VERSION").into(),
-        settings: opts.settings.then(|| PortableSettings::from(cfg)),
+        settings,
         asr: opts.asr.then(|| cfg.asr.clone()),
         ai: opts.asr.then(|| cfg.ai.clone()),
         hotwords: opts.hotwords.then(|| cfg.clean_hotwords()),
@@ -396,4 +408,45 @@ pub fn pick_app_path(owner: HWND, is_en: bool) -> Option<PathBuf> {
         return None;
     }
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_backup_strips_proxy_credentials_when_asr_excluded() {
+        let mut cfg = Config::default();
+        cfg.network.proxy_enabled = true;
+        cfg.network.proxy_url = "http://alice:s3cr3t@127.0.0.1:7890".into();
+
+        let without_creds = build_backup(
+            &cfg,
+            &[],
+            &ExportOptions {
+                settings: true,
+                asr: false,
+                hotwords: false,
+                history: false,
+            },
+        );
+        let url_clean = without_creds.settings.unwrap().network.proxy_url;
+        assert_eq!(url_clean, "http://127.0.0.1:7890");
+        assert!(!url_clean.contains("s3cr3t"));
+
+        let with_creds = build_backup(
+            &cfg,
+            &[],
+            &ExportOptions {
+                settings: true,
+                asr: true,
+                hotwords: false,
+                history: false,
+            },
+        );
+        assert_eq!(
+            with_creds.settings.unwrap().network.proxy_url,
+            "http://alice:s3cr3t@127.0.0.1:7890"
+        );
+    }
 }

@@ -668,6 +668,9 @@ function paint() {
   $("netProxyUrl").value = net.proxy_url || "";
   paintProxyType(net.proxy_type || "http");
 
+  const histEnabled = cfg.history_enabled !== false;
+  $("historyEnabled").checked = histEnabled;
+  syncHistoryEnabledUi(histEnabled);
   $("historyLimit").value = cfg.history_limit;
   const retention = cfg.history_retention_days ?? 30;
   $("historyRetention").value = [0, 7, 30].includes(retention) ? String(retention) : "30";
@@ -947,6 +950,15 @@ function paintHotwords() {
 
 const expandedHistory = new Set();
 
+function syncHistoryEnabledUi(enabled) {
+  const hint = $("historyDisabledHint");
+  const row = $("historyRetentionRow");
+  if (hint) hint.hidden = !!enabled;
+  if (row) row.classList.toggle("is-disabled", !enabled);
+  if ($("historyLimit")) $("historyLimit").disabled = !enabled;
+  if ($("historyRetention")) $("historyRetention").disabled = !enabled;
+}
+
 function paintHistory() {
   const items = state.history || [];
   const countEl = $("historyCount");
@@ -959,13 +971,19 @@ function paintHistory() {
   const box = $("historyList");
   if (!items.length) {
     expandedHistory.clear();
-    box.innerHTML = `<div class="empty-state">${escapeHtml(T("还没有识别记录", "No transcripts yet"))}</div>`;
+    const disabled = state.config && state.config.history_enabled === false;
+    box.innerHTML = `<div class="empty-state">${escapeHtml(
+      disabled
+        ? T("历史记录已关闭，新的识别不会保存在这里", "History recording is turned off")
+        : T("还没有识别记录", "No transcripts yet")
+    )}</div>`;
     return;
   }
   const allPresets = allAiPresets();
   const defaultPreset = (state.config && state.config.ai && state.config.ai.preset) || "daily";
   box.innerHTML = items
     .map((item, index) => {
+      const itemId = item.id || String(index);
       const hasRaw = typeof item.raw_text === "string" && item.raw_text.length > 0;
       const presetLabel = presetLabelOf(item.ai_preset);
       const badge =
@@ -975,7 +993,7 @@ function paintHistory() {
             ? `<span class="badge ai">${presetLabel ? `${T("AI 整理", "AI Polish")} · ${escapeHtml(presetLabel)}` : T("AI 整理", "AI Polish")}</span>`
             : `<span class="badge">${T("电脑", "PC")}</span>`;
       const seconds = ((item.ms || 0) / 1000).toFixed(1);
-      const isOpen = expandedHistory.has(index);
+      const isOpen = expandedHistory.has(itemId);
       const toggleText = isOpen
         ? T("收起", "Hide")
         : hasRaw
@@ -998,14 +1016,14 @@ function paintHistory() {
                       <span class="hitem-raw-label">${T("原始文本", "Original text")}</span>
                       <div class="hitem-raw-text">${escapeHtml(item.raw_text)}</div>
                     </div>
-                    <button class="ghost sm" data-retype-raw="${index}">${T("上屏原文", "Insert Raw")}</button>
+                    <button class="ghost sm" data-retype-raw="${escapeAttr(itemId)}">${T("上屏原文", "Insert Raw")}</button>
                   </div>`
                 : ""
             }
             <div class="hitem-repolish">
               <label>${T("整理风格", "Style")}</label>
-              <select class="hitem-preset" data-preset-for="${index}">${presetOptions}</select>
-              <button class="ghost sm" data-repolish="${index}">${hasRaw ? T("重新整理", "Re-Polish") : T("开始整理", "Polish")}</button>
+              <select class="hitem-preset" data-preset-for="${escapeAttr(itemId)}">${presetOptions}</select>
+              <button class="ghost sm" data-repolish="${escapeAttr(itemId)}">${hasRaw ? T("重新整理", "Re-Polish") : T("开始整理", "Polish")}</button>
             </div>
           </div>`
         : "";
@@ -1017,8 +1035,9 @@ function paintHistory() {
             <div class="text">${escapeHtml(item.text)}</div>
           </div>
           <div class="hitem-actions">
-            <button class="ghost sm" data-toggle-raw="${index}">${toggleText}</button>
-            <button class="ghost sm" data-retype="${index}">${T("重新上屏", "Insert")}</button>
+            <button class="ghost sm" data-toggle-raw="${escapeAttr(itemId)}">${toggleText}</button>
+            <button class="ghost sm" data-retype="${escapeAttr(itemId)}">${T("重新上屏", "Insert")}</button>
+            <button class="ghost sm hitem-del" data-delete-history="${escapeAttr(itemId)}" title="${escapeAttr(T("删除这条记录", "Delete this item"))}" aria-label="${escapeAttr(T("删除这条记录", "Delete this item"))}">×</button>
           </div>
         </div>
         ${detailHtml}
@@ -1675,6 +1694,11 @@ $("lanAddress").addEventListener("change", () => {
   updateLanHint();
   markDirty();
 });
+onToggle("historyEnabled", (v) => {
+  state.config.history_enabled = v;
+  syncHistoryEnabledUi(v);
+  paintHistory();
+});
 onInput("historyLimit", (v) => (state.config.history_limit = Number(v) || 500));
 $("historyRetention").addEventListener("change", () => {
   state.config.history_retention_days = Number($("historyRetention").value);
@@ -2086,23 +2110,42 @@ $("btnConfirmImport").addEventListener("click", async () => {
   }
 });
 
+function findHistoryItem(id) {
+  return (state.history || []).find((it, i) => (it.id || String(i)) === id);
+}
+
 $("historyList").addEventListener("click", async (event) => {
   const btn = event.target.closest("button");
   if (!btn) return;
 
   if (btn.dataset.toggleRaw !== undefined) {
-    const idx = Number(btn.dataset.toggleRaw);
-    if (expandedHistory.has(idx)) {
-      expandedHistory.delete(idx);
+    const id = btn.dataset.toggleRaw;
+    if (expandedHistory.has(id)) {
+      expandedHistory.delete(id);
     } else {
-      expandedHistory.add(idx);
+      expandedHistory.add(id);
     }
     paintHistory();
     return;
   }
 
+  if (btn.dataset.deleteHistory !== undefined) {
+    const id = btn.dataset.deleteHistory;
+    btn.disabled = true;
+    try {
+      state = await invoke("delete_history_item", { id });
+      expandedHistory.delete(id);
+      paintHistory();
+      toast(T("已删除", "Deleted"), "ok");
+    } catch (error) {
+      btn.disabled = false;
+      toast(String(error), "err");
+    }
+    return;
+  }
+
   if (btn.dataset.retype !== undefined) {
-    const item = state.history[Number(btn.dataset.retype)];
+    const item = findHistoryItem(btn.dataset.retype);
     if (!item) return;
     try {
       await invoke("retype", { text: item.text });
@@ -2113,7 +2156,7 @@ $("historyList").addEventListener("click", async (event) => {
   }
 
   if (btn.dataset.retypeRaw !== undefined) {
-    const item = state.history[Number(btn.dataset.retypeRaw)];
+    const item = findHistoryItem(btn.dataset.retypeRaw);
     if (!item || !item.raw_text) return;
     try {
       await invoke("retype", { text: item.raw_text });
@@ -2124,15 +2167,17 @@ $("historyList").addEventListener("click", async (event) => {
   }
 
   if (btn.dataset.repolish !== undefined) {
-    const idx = Number(btn.dataset.repolish);
-    const select = $("historyList").querySelector(`select[data-preset-for="${idx}"]`);
+    const id = btn.dataset.repolish;
+    const select = Array.from($("historyList").querySelectorAll("select[data-preset-for]")).find(
+      (el) => el.dataset.presetFor === id
+    );
     const preset = select ? select.value : "daily";
     const origLabel = btn.textContent;
     btn.disabled = true;
     btn.textContent = T("整理中…", "Polishing…");
     try {
-      state = await invoke("polish_history_item", { index: idx, preset });
-      expandedHistory.add(idx);
+      state = await invoke("polish_history_item", { id, preset });
+      expandedHistory.add(id);
       paintHistory();
       const pName = presetLabelOf(preset) || preset;
       toast(T("已按「" + pName + "」重新整理", "Re-polished with \"" + pName + "\""), "ok");
@@ -2157,9 +2202,13 @@ $("btnResetPair").addEventListener("click", async () => {
   }
   resetArmed = false;
   $("btnResetPair").textContent = T("重新生成配对密钥", "Reset Pairing Secret");
-  state = await invoke("reset_pairing");
-  paint();
-  toast(T("已重新生成，请用手机重新扫码", "Pairing secret reset — re-scan QR on your phone"), "ok");
+  try {
+    state = await invoke("reset_pairing");
+    paint();
+    toast(T("已重新生成，请用手机重新扫码", "Pairing secret reset — re-scan QR on your phone"), "ok");
+  } catch (error) {
+    toast(String(error), "err");
+  }
 });
 
 $("adminState").addEventListener("click", () => {

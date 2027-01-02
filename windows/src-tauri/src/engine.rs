@@ -5,7 +5,7 @@
 //! task, so there is exactly one place where "who is recording right now" can change.
 
 use std::collections::VecDeque;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -91,7 +91,7 @@ pub enum Msg {
     Asr(u64, AsrEvent),
     AsrTimeout(u64),
     MaxDuration(u64),
-    Typed(u64),
+    Typed { epoch: u64, note: Option<String> },
     HideOverlay(u64),
 }
 
@@ -107,6 +107,12 @@ struct Recording {
     asr_tx: UnboundedSender<Vec<i16>>,
     capture: Option<Capture>,
     text: String,
+    /// Cached final transcript when the server ends the stream before the user releases the key.
+    early_final: Option<String>,
+    /// Shared cancellation flag to prevent OpenAI-compatible batch uploads and pump flushes on cancel.
+    cancelled: Arc<AtomicBool>,
+    /// Foreground window HWND captured when recording started (#03 target window lock).
+    target_hwnd: isize,
 }
 
 struct Finishing {
@@ -115,6 +121,7 @@ struct Finishing {
     recorded_ms: u64,
     owner: Owner,
     ai_polish: bool,
+    target_hwnd: isize,
 }
 
 enum Phase {
@@ -232,11 +239,21 @@ impl Engine {
                     self.stop();
                 }
             }
-            Msg::Typed(epoch) => {
+            Msg::Typed { epoch, note } => {
                 if epoch == self.epoch {
-                    let msg = if self.is_en() { "Inserted" } else { "已上屏" };
-                    overlay::emit_state(&self.shared.app, "done", "", msg);
-                    self.schedule_hide(700);
+                    let (msg, delay) = match note {
+                        Some(n) => (n, 1800),
+                        None => (
+                            if self.is_en() {
+                                "Inserted".to_string()
+                            } else {
+                                "已上屏".to_string()
+                            },
+                            700,
+                        ),
+                    };
+                    overlay::emit_state(&self.shared.app, "done", "", &msg);
+                    self.schedule_hide(delay);
                 }
             }
             Msg::HideOverlay(epoch) => {
@@ -400,6 +417,8 @@ impl Engine {
         self.session_seq += 1;
         let sid = self.session_seq;
         self.epoch += 1;
+        let target_hwnd = crate::winx::foreground_hwnd();
+        let cancelled = Arc::new(AtomicBool::new(false));
 
         let (asr_tx, mut asr_rx) = unbounded_channel::<Vec<i16>>();
         let (event_tx, mut event_rx) = unbounded_channel::<AsrEvent>();
@@ -408,6 +427,7 @@ impl Engine {
         let asr_cfg = cfg.asr.clone();
         let hotwords = cfg.clean_hotwords();
         let proxy = cfg.network.active_proxy().to_string();
+        let asr_cancelled = cancelled.clone();
         tauri::async_runtime::spawn(async move {
             // Lazy connect: wait for the first non-empty PCM chunk before opening any cloud
             // WebSocket/HTTP session so holding/locking the key silently incurs zero connection,
@@ -415,17 +435,29 @@ impl Engine {
             let first = loop {
                 match asr_rx.recv().await {
                     Some(pcm) if pcm.is_empty() => continue,
-                    Some(pcm) => break pcm,
+                    Some(pcm) => {
+                        if asr_cancelled.load(Ordering::SeqCst) && asr_cfg.provider() == "openai" {
+                            return;
+                        }
+                        break pcm;
+                    }
                     None => {
-                        let _ = event_tx.send(AsrEvent::Final(String::new()));
+                        if !asr_cancelled.load(Ordering::SeqCst) {
+                            let _ = event_tx.send(AsrEvent::Final(String::new()));
+                        }
                         return;
                     }
                 }
             };
             let (inner_tx, inner_rx) = unbounded_channel::<Vec<i16>>();
             let _ = inner_tx.send(first);
+            let fwd_cancelled = asr_cancelled.clone();
+            let is_openai = asr_cfg.provider() == "openai";
             tauri::async_runtime::spawn(async move {
                 while let Some(pcm) = asr_rx.recv().await {
+                    if is_openai && fwd_cancelled.load(Ordering::SeqCst) {
+                        break;
+                    }
                     if inner_tx.send(pcm).is_err() {
                         break;
                     }
@@ -470,6 +502,7 @@ impl Engine {
                         proxy,
                         inner_rx,
                         event_tx,
+                        asr_cancelled,
                     )
                     .await
                 }
@@ -496,12 +529,17 @@ impl Engine {
                     let pump_asr = asr_tx.clone();
                     let pump_app = self.shared.app.clone();
                     let pump_engine = self.shared.engine_tx.clone();
+                    let pump_cancelled = cancelled.clone();
                     tauri::async_runtime::spawn(async move {
                         let mut last: Option<Instant> = None;
                         let mut peak_level: f32 = 0.0;
                         let mut gate = SilenceGate::new();
                         let mut skip_finish_flush = false;
                         while let Some(msg) = cap_rx.recv().await {
+                            if pump_cancelled.load(Ordering::SeqCst) {
+                                skip_finish_flush = true;
+                                break;
+                            }
                             match msg {
                                 AudioMsg::Pcm(pcm) => match gate.push(pcm) {
                                     GateOutput::Suppress => {}
@@ -540,7 +578,7 @@ impl Engine {
                                 }
                             }
                         }
-                        if !skip_finish_flush {
+                        if !skip_finish_flush && !pump_cancelled.load(Ordering::SeqCst) {
                             if let Some(rest) = gate.finish() {
                                 let _ = pump_asr.send(rest);
                             }
@@ -577,6 +615,9 @@ impl Engine {
             asr_tx,
             capture,
             text: String::new(),
+            early_final: None,
+            cancelled,
+            target_hwnd,
         });
         hotkey::CAPTURE_ESC.store(true, Ordering::SeqCst);
         let en = self.is_en();
@@ -634,18 +675,27 @@ impl Engine {
             rec.sid, recorded_ms
         ));
         let text = rec.text.clone();
+        let early_final = rec.early_final;
+        let sid = rec.sid;
         self.phase = Phase::Finishing(Finishing {
-            sid: rec.sid,
+            sid,
             text: text.clone(),
             recorded_ms,
             owner: rec.owner,
             ai_polish: rec.ai_polish,
+            target_hwnd: rec.target_hwnd,
         });
+        if let Some(final_text) = early_final {
+            log::info(&format!(
+                "session {sid} using cached early final result immediately"
+            ));
+            self.finish_with_note(sid, Some(final_text), None);
+            return;
+        }
         let msg = if self.is_en() { "Transcribing…" } else { "识别中…" };
         overlay::emit_state(&self.shared.app, "thinking", &text, msg);
 
         let tx = self.shared.engine_tx.clone();
-        let sid = rec.sid;
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(FINAL_TIMEOUT).await;
             let _ = tx.send(Msg::AsrTimeout(sid));
@@ -660,6 +710,7 @@ impl Engine {
                 return;
             }
         };
+        rec.cancelled.store(true, Ordering::SeqCst);
         hotkey::CAPTURE_ESC.store(false, Ordering::SeqCst);
         if let Some(capture) = rec.capture {
             tauri::async_runtime::spawn_blocking(move || drop(capture));
@@ -678,6 +729,7 @@ impl Engine {
                 return;
             }
         };
+        rec.cancelled.store(true, Ordering::SeqCst);
         hotkey::CAPTURE_ESC.store(false, Ordering::SeqCst);
         if let Some(capture) = rec.capture {
             tauri::async_runtime::spawn_blocking(move || drop(capture));
@@ -696,6 +748,7 @@ impl Engine {
             return;
         }
         if let Phase::Recording(rec) = std::mem::replace(&mut self.phase, Phase::Idle) {
+            rec.cancelled.store(true, Ordering::SeqCst);
             hotkey::CAPTURE_ESC.store(false, Ordering::SeqCst);
             if let Some(capture) = rec.capture {
                 tauri::async_runtime::spawn_blocking(move || drop(capture));
@@ -755,31 +808,69 @@ impl Engine {
                     }
                 }
             }
-            AsrEvent::Final(text) => self.finish(sid, Some(text)),
+            AsrEvent::Final(text) => {
+                if let Phase::Recording(rec) = &mut self.phase {
+                    if rec.sid == sid {
+                        log::info(&format!(
+                            "session {sid} received early final result while still recording"
+                        ));
+                        if !text.trim().is_empty() || rec.early_final.is_none() {
+                            rec.early_final = Some(text.clone());
+                        }
+                        if !text.is_empty() {
+                            rec.text = text.clone();
+                        }
+                        let hint = if self.shared.cfg.lock().unwrap().is_english() {
+                            "Server finished early — release to insert"
+                        } else {
+                            "服务端已提前结束，松开上屏"
+                        };
+                        overlay::emit_state(&self.shared.app, "listening", &rec.text, hint);
+                        return;
+                    }
+                }
+                self.finish_with_note(sid, Some(text), None);
+            }
             AsrEvent::Error(err) => {
                 log::error(&format!("asr error (sid={sid}): {err}"));
-                match &self.phase {
-                    Phase::Finishing(fin) if fin.sid == sid => {
-                        // Keep whatever was already recognised rather than losing the sentence.
-                        self.finish(sid, None);
-                    }
-                    Phase::Recording(rec) if rec.sid == sid => {
-                        if let Phase::Recording(rec) =
-                            std::mem::replace(&mut self.phase, Phase::Idle)
-                        {
-                            hotkey::CAPTURE_ESC.store(false, Ordering::SeqCst);
-                            if let Some(capture) = rec.capture {
-                                tauri::async_runtime::spawn_blocking(move || drop(capture));
-                            }
-                            drop(rec.asr_tx);
-                        }
+                let finishing_draft_empty = matches!(
+                    &self.phase,
+                    Phase::Finishing(fin) if fin.sid == sid && fin.text.trim().is_empty()
+                );
+                let finishing_matches = matches!(
+                    &self.phase,
+                    Phase::Finishing(fin) if fin.sid == sid
+                );
+                if finishing_matches {
+                    if finishing_draft_empty {
+                        self.phase = Phase::Idle;
                         self.flash("error", "", &err);
+                    } else {
+                        // Keep whatever was already recognised rather than losing the sentence,
+                        // and surface a brief fallback notice once inserted.
+                        let note = if self.is_en() {
+                            "Connection dropped — inserted draft".to_string()
+                        } else {
+                            "识别连接中断，已用草稿上屏".to_string()
+                        };
+                        self.finish_with_note(sid, None, Some(note));
                     }
-                    _ => {
-                        log::info(&format!(
-                            "ignoring stale asr error for ended session {sid}"
-                        ));
+                } else if matches!(&self.phase, Phase::Recording(rec) if rec.sid == sid) {
+                    if let Phase::Recording(rec) =
+                        std::mem::replace(&mut self.phase, Phase::Idle)
+                    {
+                        rec.cancelled.store(true, Ordering::SeqCst);
+                        hotkey::CAPTURE_ESC.store(false, Ordering::SeqCst);
+                        if let Some(capture) = rec.capture {
+                            tauri::async_runtime::spawn_blocking(move || drop(capture));
+                        }
+                        drop(rec.asr_tx);
                     }
+                    self.flash("error", "", &err);
+                } else {
+                    log::info(&format!(
+                        "ignoring stale asr error for ended session {sid}"
+                    ));
                 }
             }
         }
@@ -788,11 +879,11 @@ impl Engine {
     fn on_asr_timeout(&mut self, sid: u64) {
         if matches!(&self.phase, Phase::Finishing(fin) if fin.sid == sid) {
             log::warn(&format!("session {sid} timed out waiting for the final result"));
-            self.finish(sid, None);
+            self.finish_with_note(sid, None, None);
         }
     }
 
-    fn finish(&mut self, sid: u64, result: Option<String>) {
+    fn finish_with_note(&mut self, sid: u64, result: Option<String>, done_note: Option<String>) {
         let fin = match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Finishing(fin) if fin.sid == sid => fin,
             other => {
@@ -826,6 +917,7 @@ impl Engine {
             let shared = self.shared.clone();
             let recorded_ms = fin.recorded_ms;
             let owner = fin.owner;
+            let target_hwnd = fin.target_hwnd;
             let preset_used = cfg.ai.preset.clone();
             tauri::async_runtime::spawn(async move {
                 let (final_text, raw_text, ai_preset, source) = match crate::ai_polish::polish(
@@ -857,6 +949,8 @@ impl Engine {
                     source,
                     recorded_ms,
                     epoch,
+                    target_hwnd,
+                    done_note,
                 );
             });
             return;
@@ -871,6 +965,8 @@ impl Engine {
             fin.owner.as_str().to_string(),
             fin.recorded_ms,
             epoch,
+            fin.target_hwnd,
+            done_note,
         );
     }
 
@@ -881,24 +977,27 @@ impl Engine {
             return;
         }
         let cfg = self.config();
-        let snapshot_items = {
-            let mut items = self.shared.history.lock().unwrap();
-            history::push(
-                &mut items,
-                HistoryItem {
-                    text: text.clone(),
-                    raw_text: None,
-                    ai_preset: None,
-                    at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
-                    source: Owner::Phone.as_str().to_string(),
-                    ms: 0,
-                },
-                cfg.history_limit,
-                cfg.history_retention_days,
-            );
-            items.clone()
-        };
-        let _ = self.shared.app.emit("tapsay://history-changed", &snapshot_items);
+        if cfg.history_enabled {
+            let snapshot_items = {
+                let mut items = self.shared.history.lock().unwrap();
+                history::push(
+                    &mut items,
+                    HistoryItem {
+                        id: String::new(),
+                        text: text.clone(),
+                        raw_text: None,
+                        ai_preset: None,
+                        at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+                        source: Owner::Phone.as_str().to_string(),
+                        ms: 0,
+                    },
+                    cfg.history_limit,
+                    cfg.history_retention_days,
+                );
+                items.clone()
+            };
+            let _ = self.shared.app.emit("tapsay://history-changed", &snapshot_items);
+        }
 
         self.epoch += 1;
         let epoch = self.epoch;
@@ -948,7 +1047,7 @@ impl Engine {
                 schedule_hide_delayed(tx, epoch, 2400);
                 return;
             }
-            let _ = tx.send(Msg::Typed(epoch));
+            let _ = tx.send(Msg::Typed { epoch, note: None });
         });
     }
 
@@ -1016,25 +1115,31 @@ fn record_and_type(
     source: String,
     recorded_ms: u64,
     epoch: u64,
+    target_hwnd: isize,
+    done_note: Option<String>,
 ) {
-    let snapshot_items = {
-        let mut items = shared.history.lock().unwrap();
-        history::push(
-            &mut items,
-            HistoryItem {
-                text: text.clone(),
-                raw_text,
-                ai_preset,
-                at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
-                source,
-                ms: recorded_ms,
-            },
-            cfg.history_limit,
-            cfg.history_retention_days,
-        );
-        items.clone()
-    };
-    let _ = shared.app.emit("tapsay://history-changed", &snapshot_items);
+    let history_enabled = cfg.history_enabled;
+    if history_enabled {
+        let snapshot_items = {
+            let mut items = shared.history.lock().unwrap();
+            history::push(
+                &mut items,
+                HistoryItem {
+                    id: String::new(),
+                    text: text.clone(),
+                    raw_text,
+                    ai_preset,
+                    at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+                    source,
+                    ms: recorded_ms,
+                },
+                cfg.history_limit,
+                cfg.history_retention_days,
+            );
+            items.clone()
+        };
+        let _ = shared.app.emit("tapsay://history-changed", &snapshot_items);
+    }
 
     let en = cfg.is_english();
     overlay::emit_state(
@@ -1051,37 +1156,70 @@ fn record_and_type(
     let restore_delay_ms = cfg.clipboard_restore_delay_ms;
     tauri::async_runtime::spawn_blocking(move || {
         let units = text.encode_utf16().count();
-        let sent = typer::type_text(
+        match typer::type_text_checked(
             &text,
             richedit_direct,
             use_clipboard,
             restore_delay_ms,
-        );
-        log::info(&format!(
-            "typed {sent}/{units} utf-16 units (mode={})",
-            if use_clipboard { "clipboard" } else { "sendinput" }
-        ));
-        if sent == 0 {
-            let msg = if en {
-                "Insert failed: target window may be elevated"
-            } else {
-                "上屏失败：目标窗口可能以更高权限运行"
-            };
-            overlay::emit_state(&app, "error", "", msg);
-            schedule_hide_delayed(tx, epoch, 2400);
-            return;
+            target_hwnd,
+        ) {
+            typer::TypeOutcome::WindowSwitched { sent } => {
+                log::info(&format!(
+                    "typing intercepted due to foreground window switch (sent={sent}/{units}, history_enabled={history_enabled})"
+                ));
+                if history_enabled {
+                    let msg = match (en, sent > 0) {
+                        (true, true) => "Window switched — full text saved to History",
+                        (true, false) => "Window switched — saved to History",
+                        (false, true) => "窗口已切换，完整文字已存入识别历史",
+                        (false, false) => "窗口已切换，文字已存入识别历史",
+                    };
+                    overlay::emit_state(&app, "busy", &text, msg);
+                } else {
+                    let copied = typer::copy_stealth_text(&text);
+                    let (phase, msg) = match (en, copied, sent > 0) {
+                        (true, true, true) => ("busy", "Window switched — full text copied to clipboard"),
+                        (true, true, false) => ("busy", "Window switched — copied to clipboard"),
+                        (true, false, _) => ("error", "Window switched — clipboard copy failed"),
+                        (false, true, true) => ("busy", "窗口已切换，完整文字已复制到剪贴板"),
+                        (false, true, false) => ("busy", "窗口已切换，文字已复制到剪贴板"),
+                        (false, false, _) => ("error", "窗口已切换，复制到剪贴板失败"),
+                    };
+                    overlay::emit_state(&app, phase, &text, msg);
+                }
+                schedule_hide_delayed(tx, epoch, 2400);
+            }
+            typer::TypeOutcome::Inserted(sent) => {
+                log::info(&format!(
+                    "typed {sent}/{units} utf-16 units (mode={})",
+                    if use_clipboard { "clipboard" } else { "sendinput" }
+                ));
+                if sent == 0 {
+                    let msg = if en {
+                        "Insert failed: target window may be elevated"
+                    } else {
+                        "上屏失败：目标窗口可能以更高权限运行"
+                    };
+                    overlay::emit_state(&app, "error", "", msg);
+                    schedule_hide_delayed(tx, epoch, 2400);
+                    return;
+                }
+                if sent < units {
+                    let msg = if en {
+                        "Some text was rejected by the target window"
+                    } else {
+                        "部分文字被目标窗口拒收"
+                    };
+                    overlay::emit_state(&app, "error", "", msg);
+                    schedule_hide_delayed(tx, epoch, 2400);
+                    return;
+                }
+                let _ = tx.send(Msg::Typed {
+                    epoch,
+                    note: done_note,
+                });
+            }
         }
-        if sent < units {
-            let msg = if en {
-                "Some text was rejected by the target window"
-            } else {
-                "部分文字被目标窗口拒收"
-            };
-            overlay::emit_state(&app, "error", "", msg);
-            schedule_hide_delayed(tx, epoch, 2400);
-            return;
-        }
-        let _ = tx.send(Msg::Typed(epoch));
     });
 }
 

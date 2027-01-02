@@ -2,6 +2,25 @@
 
 All notable changes to **TapSay** are documented in this file.
 
+## [2.0.2] - 2027-01-02
+
+### Added
+- **Target Window Lock on Typing**: Captures the foreground window when recording starts and checks before pasting as well as throughout `SendInput` typing. If you switch windows while waiting for ASR or AI Polish, typing is intercepted instead of landing in the wrong app (saved to History, or copied to the clipboard with Win+V suppression when History is disabled).
+- **History Toggle & Single-Item Delete**: Added a **Save recognition history** switch in **Settings → History** (when off, PC voice, phone mic, and phone direct text are not written to disk) plus a per-item delete button (`×`) on every history card.
+
+### Fixed
+- **Zero Audio Upload on Cancel (OpenAI-Compatible)**: Cancelling via `Esc`, `<250 ms` accidental-bump discard, or audio errors now skips tail flush and discards buffered PCM without sending HTTP requests to OpenAI-compatible servers.
+- **Immediate Disconnect on Pairing Reset / Toggle Off**: Resetting the pairing secret or disabling LAN / Bluetooth now actively disconnects all existing phone sessions (cancelling any in-flight recording instead of submitting it). `reset_pairing` persists to disk before committing in-memory secrets, and changing only the QR display address (`lan_host`) no longer disconnects active phones.
+- **Clipboard Restore Reliability**: Restores an initially empty clipboard back to empty (no lingering dictated text), rolls back on write failure, and inherits the original pre-dictation clipboard across consecutive pastes.
+- **ASR State Machine Fixes**: Caches early server `Final` transcripts received before key release for zero-wait insertion; surfaces real backend errors during the finishing phase when no partial draft exists (instead of falsely showing *"Didn't catch that"*) while still inserting partial drafts with a brief notice.
+- **Backup & Proxy Hygiene**: Strips `user:pass@` proxy credentials when exporting backups without API keys, enforces `.no_proxy()` on HTTP clients when TapSay's global proxy switch is off, and explicitly rejects unsupported `https://` proxy URLs.
+- **Stable History IDs & HID I/O Safety**: Uses stable UUIDs for history re-polishing (preventing index-shift overwrites when new dictations arrive) and waits for `GetOverlappedResult` after `CancelIoEx` on TapSay Deck LED write timeouts.
+
+### Changed
+- **Decoupled Android Versioning**: Aligned `android/app/build.gradle.kts` (`1.3.0`, `versionCode 6`) with the published signed APK; Windows-only releases now reference `TapSayMic-1.3.0.apk` directly without renaming unchanged APKs.
+
+---
+
 ## [2.0.1] - 2027-01-02
 
 ### Added

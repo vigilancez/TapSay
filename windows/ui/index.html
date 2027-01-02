@@ -843,6 +843,17 @@
           <section class="pane active" id="pane-history">
             <div class="card">
               <div class="row between">
+                <label class="check">
+                  <input type="checkbox" id="historyEnabled" />
+                  保存识别历史
+                </label>
+                <div class="inline history-bar-right">
+                  <span class="history-count" id="historyCount">共 0 条</span>
+                  <button class="ghost danger" id="btnClearHistory">清空历史</button>
+                </div>
+              </div>
+              <p class="help" id="historyDisabledHint" hidden>已关闭识别历史保存：电脑语音、手机麦克风与手机直发文字均不会写入本地历史记录；若因切换窗口触发拦截，将自动临时复制到剪贴板。</p>
+              <div class="row between" id="historyRetentionRow">
                 <div class="inline">
                   <label>保留条数</label>
                   <input id="historyLimit" type="number" min="20" max="5000" step="10" />
@@ -852,10 +863,6 @@
                     <option value="30">超过 30 天</option>
                     <option value="0">不限</option>
                   </select>
-                </div>
-                <div class="inline history-bar-right">
-                  <span class="history-count" id="historyCount">共 0 条</span>
-                  <button class="ghost danger" id="btnClearHistory">清空历史</button>
                 </div>
               </div>
             </div>

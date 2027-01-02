@@ -22,11 +22,13 @@
 
 use std::mem::size_of;
 use std::ptr::null_mut;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{GlobalFree, HANDLE};
 use windows_sys::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
-    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, CountClipboardFormats, EmptyClipboard, GetClipboardData,
+    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use windows_sys::Win32::System::Memory::{
     GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
@@ -188,6 +190,28 @@ struct ClipboardBackup {
     entries: Vec<(u32, Vec<u8>)>,
 }
 
+enum ClipboardSnapshot {
+    /// Clipboard had zero formats before TapSay wrote to it.
+    Empty,
+    /// Clipboard held one or more supported formats we can faithfully restore.
+    Captured(ClipboardBackup),
+    /// Clipboard held formats we could not safely back up (e.g. >64 MB or opaque app-private).
+    Unbackable,
+}
+
+/// Serializes clipboard backup/write/restore so back-to-back TapSay pastes inherit the user's
+/// original pre-dictation clipboard instead of backing up TapSay's own transient text.
+static PENDING_RESTORE: Mutex<Option<(u32, ClipboardSnapshot)>> = Mutex::new(None);
+
+/// Outcome of a `type_text_checked` attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeOutcome {
+    /// Typing proceeded against the expected window; carries UTF-16 units sent.
+    Inserted(usize),
+    /// Foreground window changed away from `expected_hwnd` before or during typing.
+    WindowSwitched { sent: usize },
+}
+
 fn text_to_utf16_bytes(text: &str) -> Vec<u8> {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let mut bytes = Vec::with_capacity(wide.len() * 2);
@@ -271,7 +295,11 @@ unsafe fn read_clipboard_text_locked() -> Option<String> {
 /// captured before uncompressed `CF_DIB`, so even a massive >64 MB uncompressed bitmap
 /// still keeps its compressed `PNG` backup. Windows automatically synthesizes `CF_BITMAP` /
 /// `CF_DIBV5` from `CF_DIB` (and vice versa), avoiding unsafe `GlobalLock` on GDI handles.
-unsafe fn backup_clipboard_locked() -> Option<ClipboardBackup> {
+unsafe fn backup_clipboard_locked() -> ClipboardSnapshot {
+    if CountClipboardFormats() == 0 {
+        return ClipboardSnapshot::Empty;
+    }
+
     let mut entries: Vec<(u32, Vec<u8>)> = Vec::new();
     let mut remaining = MAX_CLIPBOARD_BACKUP_BYTES;
 
@@ -322,9 +350,9 @@ unsafe fn backup_clipboard_locked() -> Option<ClipboardBackup> {
     }
 
     if entries.is_empty() {
-        None
+        ClipboardSnapshot::Unbackable
     } else {
-        Some(ClipboardBackup { entries })
+        ClipboardSnapshot::Captured(ClipboardBackup { entries })
     }
 }
 
@@ -400,51 +428,112 @@ fn send_ctrl_v() -> bool {
     sent == inputs.len()
 }
 
-/// Stealth clipboard paste: optionally backs up existing clipboard text and screenshots,
-/// writes `text` with Win+V/cloud-sync exclusion markers, waits briefly for RDP sync, sends
-/// Ctrl+V, and asynchronously restores the previous clipboard after `restore_delay_ms`
+/// Copies `text` to the clipboard with Win+V / cloud-sync privacy markers and cancels any
+/// pending TapSay restore so the copied text stays available for manual pasting.
+pub fn copy_stealth_text(text: &str) -> bool {
+    let mut pending = PENDING_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
+    if !open_clipboard_retry() {
+        crate::log::warn("OpenClipboard failed during stealth copy");
+        return false;
+    }
+    let ok = unsafe {
+        let wrote = write_clipboard_stealth_locked(text);
+        CloseClipboard();
+        wrote
+    };
+    if ok {
+        *pending = None;
+    }
+    ok
+}
+
+/// Stealth clipboard paste: optionally backs up existing clipboard text, files, and
+/// screenshots (or tracks an initially empty clipboard), writes `text` with Win+V/cloud-sync
+/// exclusion markers (rolling back on write failure), waits briefly for RDP sync, sends
+/// Ctrl+V, and asynchronously restores the previous clipboard state after `restore_delay_ms`
 /// (0 = do not restore) if the clipboard wasn't touched in the meantime.
 fn type_via_clipboard(text: &str, unit_count: usize, restore_delay_ms: u64) -> usize {
-    if !open_clipboard_retry() {
-        crate::log::warn("OpenClipboard failed");
-        return 0;
-    }
-    let (prev_backup, write_ok) = unsafe {
-        let prev = if restore_delay_ms > 0 {
-            backup_clipboard_locked()
-        } else {
-            None
+    let seq_after_write = {
+        let mut pending = PENDING_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
+        if !open_clipboard_retry() {
+            crate::log::warn("OpenClipboard failed");
+            return 0;
+        }
+        let (prev_snapshot, write_ok) = unsafe {
+            let seq_before = GetClipboardSequenceNumber();
+            let prev = if restore_delay_ms > 0 {
+                match pending.take() {
+                    Some((pending_seq, snap)) if pending_seq == seq_before => snap,
+                    _ => backup_clipboard_locked(),
+                }
+            } else {
+                *pending = None;
+                ClipboardSnapshot::Unbackable
+            };
+            let ok = write_clipboard_stealth_locked(text);
+            if !ok {
+                if let ClipboardSnapshot::Captured(ref backup) = prev {
+                    let _ = restore_clipboard_locked(backup);
+                }
+            }
+            CloseClipboard();
+            (prev, ok)
         };
-        let ok = write_clipboard_stealth_locked(text);
-        CloseClipboard();
-        (prev, ok)
+        if !write_ok {
+            crate::log::warn("SetClipboardData failed");
+            return 0;
+        }
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        if restore_delay_ms > 0
+            && matches!(
+                prev_snapshot,
+                ClipboardSnapshot::Empty | ClipboardSnapshot::Captured(_)
+            )
+        {
+            *pending = Some((seq, prev_snapshot));
+        }
+        seq
     };
-    if !write_ok {
-        crate::log::warn("SetClipboardData failed");
-        return 0;
-    }
-    let seq_after_write = unsafe { GetClipboardSequenceNumber() };
 
     std::thread::sleep(CLIPBOARD_SYNC_DELAY);
     let pasted = send_ctrl_v();
 
     if restore_delay_ms > 0 {
-        if let Some(backup) = prev_backup {
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(restore_delay_ms));
-                if unsafe { GetClipboardSequenceNumber() } != seq_after_write {
-                    return;
-                }
-                if open_clipboard_retry() {
-                    unsafe {
-                        if GetClipboardSequenceNumber() == seq_after_write {
-                            let _ = restore_clipboard_locked(&backup);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(restore_delay_ms));
+            let mut pending = PENDING_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
+            let matches_pending = matches!(
+                pending.as_ref(),
+                Some((pending_seq, _)) if *pending_seq == seq_after_write
+            );
+            if !matches_pending {
+                return;
+            }
+            if unsafe { GetClipboardSequenceNumber() } != seq_after_write {
+                *pending = None;
+                return;
+            }
+            if open_clipboard_retry() {
+                unsafe {
+                    if GetClipboardSequenceNumber() == seq_after_write {
+                        if let Some((_, snap)) = pending.take() {
+                            match snap {
+                                ClipboardSnapshot::Empty => {
+                                    let _ = EmptyClipboard();
+                                }
+                                ClipboardSnapshot::Captured(ref backup) => {
+                                    let _ = restore_clipboard_locked(backup);
+                                }
+                                ClipboardSnapshot::Unbackable => {}
+                            }
                         }
-                        CloseClipboard();
+                    } else {
+                        *pending = None;
                     }
+                    CloseClipboard();
                 }
-            });
-        }
+            }
+        });
     }
 
     if pasted {
@@ -470,25 +559,66 @@ fn key(unit: u16, up: bool) -> INPUT {
     }
 }
 
-/// Types `text` into the currently focused window. Blocking; call off the UI thread.
-/// Returns the number of UTF-16 units successfully injected.
+fn window_changed(expected_hwnd: isize) -> bool {
+    expected_hwnd != 0 && unsafe { GetForegroundWindow() as isize } != expected_hwnd
+}
+
+/// Types `text` into the currently focused window without locking a specific target window.
+/// Blocking; call off the UI thread. Returns the number of UTF-16 units successfully injected.
 pub fn type_text(
     text: &str,
     richedit_direct_insert: bool,
     use_clipboard: bool,
     clipboard_restore_delay_ms: u64,
 ) -> usize {
+    match type_text_checked(
+        text,
+        richedit_direct_insert,
+        use_clipboard,
+        clipboard_restore_delay_ms,
+        0,
+    ) {
+        TypeOutcome::Inserted(n) | TypeOutcome::WindowSwitched { sent: n } => n,
+    }
+}
+
+/// Types `text` into the focused window while enforcing that `expected_hwnd` (when non-zero)
+/// remains the foreground window before pasting and throughout `SendInput` typing.
+pub fn type_text_checked(
+    text: &str,
+    richedit_direct_insert: bool,
+    use_clipboard: bool,
+    clipboard_restore_delay_ms: u64,
+    expected_hwnd: isize,
+) -> TypeOutcome {
+    if window_changed(expected_hwnd) {
+        return TypeOutcome::WindowSwitched { sent: 0 };
+    }
     wait_modifiers_released(Duration::from_millis(1500));
+    if window_changed(expected_hwnd) {
+        return TypeOutcome::WindowSwitched { sent: 0 };
+    }
     let units: Vec<u16> = text.encode_utf16().collect();
     if use_clipboard {
-        return type_via_clipboard(text, units.len(), clipboard_restore_delay_ms);
+        return TypeOutcome::Inserted(type_via_clipboard(
+            text,
+            units.len(),
+            clipboard_restore_delay_ms,
+        ));
     }
     if richedit_direct_insert && try_richedit_replacesel(text) {
-        return units.len();
+        return TypeOutcome::Inserted(units.len());
     }
     let mut sent_total = 0usize;
     let mut i = 0;
     while i < units.len() {
+        if window_changed(expected_hwnd) {
+            crate::log::warn(&format!(
+                "foreground window switched mid-typing after {sent_total}/{} utf-16 units",
+                units.len()
+            ));
+            return TypeOutcome::WindowSwitched { sent: sent_total };
+        }
         // Send one Unicode scalar value per call (keep UTF-16 surrogate pairs together).
         let end = if i + 1 < units.len() && (0xD800..0xDC00).contains(&units[i]) {
             i + 2
@@ -520,7 +650,7 @@ pub fn type_text(
             std::thread::sleep(CHAR_PAUSE);
         }
     }
-    sent_total
+    TypeOutcome::Inserted(sent_total)
 }
 
 #[cfg(test)]

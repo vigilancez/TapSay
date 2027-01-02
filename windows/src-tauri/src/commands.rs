@@ -135,9 +135,10 @@ pub fn save_config(state: SharedState<'_>, config: Config) -> Result<serde_json:
 
     let (lan_changed, bt_changed) = {
         let old = shared.cfg.lock().unwrap();
+        // Changing `lan_host` only updates the QR code / display address; do not kick
+        // already-connected LAN clients when the listener port, toggle, and secrets are unchanged.
         let lan_c = old.lan_enabled != cfg.lan_enabled
             || old.lan_port != cfg.lan_port
-            || old.lan_host != cfg.lan_host
             || old.pair_secret != cfg.pair_secret
             || old.pair_id != cfg.pair_id;
         let bt_c = old.bt_enabled != cfg.bt_enabled;
@@ -176,18 +177,30 @@ pub fn clear_history(state: SharedState<'_>) -> serde_json::Value {
 }
 
 #[tauri::command]
-pub fn reset_pairing(state: SharedState<'_>) -> serde_json::Value {
+pub fn delete_history_item(state: SharedState<'_>, id: String) -> Result<serde_json::Value, String> {
     let shared = state.inner().clone();
-    {
-        let mut cfg = shared.cfg.lock().unwrap();
-        cfg.pair_id = uuid::Uuid::new_v4().to_string();
-        cfg.pair_secret = lan::new_secret();
-        if let Err(e) = cfg.save() {
-            log::error(&format!("saving new pairing secret failed: {e:#}"));
-        }
+    let removed = {
+        let mut items = shared.history.lock().unwrap();
+        history::remove_by_id(&mut items, &id)
+    };
+    if !removed {
+        return Err("该历史记录不存在".into());
     }
+    Ok(snapshot(&shared))
+}
+
+#[tauri::command]
+pub fn reset_pairing(state: SharedState<'_>) -> Result<serde_json::Value, String> {
+    let shared = state.inner().clone();
+    let mut next_cfg = shared.cfg.lock().unwrap().clone();
+    next_cfg.pair_id = uuid::Uuid::new_v4().to_string();
+    next_cfg.pair_secret = lan::new_secret();
+    next_cfg
+        .save()
+        .map_err(|e| format!("保存新配对密钥失败：{e:#}"))?;
+    *shared.cfg.lock().unwrap() = next_cfg;
     lan::restart(&shared);
-    snapshot(&shared)
+    Ok(snapshot(&shared))
 }
 
 #[tauri::command]
@@ -326,18 +339,30 @@ pub async fn test_proxy(
 #[tauri::command]
 pub async fn polish_history_item(
     state: SharedState<'_>,
-    index: usize,
+    id: Option<String>,
+    index: Option<usize>,
     preset: String,
 ) -> Result<serde_json::Value, String> {
     let shared = state.inner().clone();
-    let (mut ai_cfg, proxy, raw_text) = {
+    let (mut ai_cfg, proxy, target_id, raw_text) = {
         let cfg = shared.cfg.lock().unwrap();
         let items = shared.history.lock().unwrap();
-        let Some(entry) = items.get(index) else {
+        let entry = if let Some(ref target) = id {
+            let trimmed = target.trim();
+            items.iter().find(|e| !trimmed.is_empty() && e.id == trimmed)
+        } else {
+            index.and_then(|i| items.get(i))
+        };
+        let Some(entry) = entry else {
             return Err("该历史记录不存在".into());
         };
         let raw = entry.raw_text.clone().unwrap_or_else(|| entry.text.clone());
-        (cfg.ai.clone(), cfg.network.active_proxy().to_string(), raw)
+        (
+            cfg.ai.clone(),
+            cfg.network.active_proxy().to_string(),
+            entry.id.clone(),
+            raw,
+        )
     };
     if !ai_cfg.is_configured() {
         return Err("请先在「AI 整理」页配置模型服务和 API Key".into());
@@ -355,11 +380,19 @@ pub async fn polish_history_item(
     let polished = crate::ai_polish::polish(&ai_cfg, &raw_text, &proxy).await?;
     {
         let mut items = shared.history.lock().unwrap();
-        if !history::update_polished(&mut items, index, raw_text, polished, normalized_preset) {
-            return Err("历史记录已变更，请重试".into());
+        if !history::update_polished_by_id(
+            &mut items,
+            &target_id,
+            raw_text,
+            polished,
+            normalized_preset,
+        ) {
+            return Err("历史记录已变更或被删除，请重试".into());
         }
     }
-    log::info(&format!("re-polished history item #{index} with preset={preset}"));
+    log::info(&format!(
+        "re-polished history item id={target_id} with preset={preset}"
+    ));
     Ok(snapshot(&shared))
 }
 
@@ -781,8 +814,9 @@ pub async fn test_asr(
         }
         "openai" => {
             let o = cfg.openai.clone();
+            let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             tokio::spawn(async move {
-                asr_openai::run_session(o, Vec::new(), proxy, audio_rx, ev_tx).await;
+                asr_openai::run_session(o, Vec::new(), proxy, audio_rx, ev_tx, cancelled).await;
             });
         }
         _ => {

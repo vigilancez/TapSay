@@ -220,6 +220,8 @@
     "未启用": "Disabled",
 
     // History pane
+    "保存识别历史": "Save recognition history",
+    "已关闭识别历史保存：电脑语音、手机麦克风与手机直发文字均不会写入本地历史记录；若因切换窗口触发拦截，将自动临时复制到剪贴板。": "History saving is off: PC voice, phone mic, and phone direct text are not written to disk; text intercepted by a window switch will be copied to the clipboard temporarily.",
     "保留条数": "Keep items",
     "自动清理": "Auto-prune",
     "超过 7 天": "Older than 7 days",

@@ -20,7 +20,7 @@ use hmac::{Hmac, Mac};
 use rand::RngCore;
 use sha2::Sha256;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::config::Config;
@@ -38,12 +38,14 @@ const KIND_TEXT: u8 = 5;
 
 pub struct LanHandle {
     task: tauri::async_runtime::JoinHandle<()>,
+    shutdown_tx: watch::Sender<bool>,
     daemon: Option<mdns_sd::ServiceDaemon>,
     pub port: u16,
 }
 
 impl Drop for LanHandle {
     fn drop(&mut self) {
+        let _ = self.shutdown_tx.send(true);
         self.task.abort();
         if let Some(daemon) = self.daemon.take() {
             let _ = daemon.shutdown();
@@ -310,6 +312,7 @@ pub fn start(shared: Arc<Shared>, cfg: Config) -> anyhow::Result<LanHandle> {
     std_listener.set_nonblocking(true)?;
 
     let pair_id = cfg.pair_id.clone();
+    let (shutdown_tx, shutdown_rx_template) = watch::channel(false);
     let task = tauri::async_runtime::spawn(async move {
         let listener = match TcpListener::from_std(std_listener) {
             Ok(l) => l,
@@ -324,8 +327,12 @@ pub fn start(shared: Arc<Shared>, cfg: Config) -> anyhow::Result<LanHandle> {
                     let shared = shared.clone();
                     let secret = secret.clone();
                     let pair_id = pair_id.clone();
+                    let shutdown_rx = shutdown_rx_template.clone();
                     tauri::async_runtime::spawn(async move {
-                        if let Err(e) = handle_connection(shared, stream, peer, secret, pair_id).await {
+                        if let Err(e) =
+                            handle_connection(shared, stream, peer, secret, pair_id, shutdown_rx)
+                                .await
+                        {
                             log::warn(&format!("phone connection {peer} ended: {e}"));
                         }
                     });
@@ -346,7 +353,12 @@ pub fn start(shared: Arc<Shared>, cfg: Config) -> anyhow::Result<LanHandle> {
         }
     };
 
-    Ok(LanHandle { task, daemon, port })
+    Ok(LanHandle {
+        task,
+        shutdown_tx,
+        daemon,
+        port,
+    })
 }
 
 fn register_mdns(
@@ -390,7 +402,11 @@ async fn handle_connection(
     peer: SocketAddr,
     secret: Vec<u8>,
     pair_id: String,
+    mut shutdown_rx: watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
+    if *shutdown_rx.borrow() {
+        return Ok(());
+    }
     stream.set_nodelay(true).ok();
     log::info(&format!("phone connecting from {peer}"));
     let mut ws = tokio::time::timeout(
@@ -417,9 +433,16 @@ async fn handle_connection(
     ws.send(Message::Text(hello.to_string())).await?;
 
     let expected = compute_proof(&auth_key, &nonce_prefix, &pair_id);
-    let auth = tokio::time::timeout(Duration::from_secs(10), ws.next())
-        .await
-        .map_err(|_| anyhow::anyhow!("配对超时"))?;
+    let auth = tokio::select! {
+        biased;
+        _ = shutdown_rx.changed() => {
+            let _ = ws.close(None).await;
+            return Ok(());
+        }
+        res = tokio::time::timeout(Duration::from_secs(10), ws.next()) => {
+            res.map_err(|_| anyhow::anyhow!("配对超时"))?
+        }
+    };
     let text = match auth {
         Some(Ok(Message::Text(t))) => t,
         _ => {
@@ -448,11 +471,23 @@ async fn handle_connection(
 
     let mut counter: u32 = 0;
     let mut recording = false;
+    let mut revoked = false;
 
-    while let Some(frame) = ws.next().await {
-        let frame = match frame {
-            Ok(f) => f,
-            Err(_) => break,
+    loop {
+        let frame = tokio::select! {
+            biased;
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    revoked = true;
+                    let _ = ws.close(None).await;
+                    break;
+                }
+                continue;
+            }
+            next = ws.next() => match next {
+                Some(Ok(f)) => f,
+                _ => break,
+            }
         };
         match frame {
             Message::Binary(data) => {
@@ -534,10 +569,18 @@ async fn handle_connection(
     }
 
     if recording {
-        // Phone vanished mid-dictation: keep what was said instead of dropping it.
-        let _ = shared.engine_tx.send(Msg::Remote(RemoteMsg::Stop));
+        if revoked || *shutdown_rx.borrow() {
+            // Pairing was revoked or LAN bridge disabled: discard in-flight dictation.
+            let _ = shared.engine_tx.send(Msg::Remote(RemoteMsg::Cancel));
+        } else {
+            // Phone vanished mid-dictation: keep what was said instead of dropping it.
+            let _ = shared.engine_tx.send(Msg::Remote(RemoteMsg::Stop));
+        }
     }
-    log::info(&format!("phone disconnected: {peer}"));
+    log::info(&format!(
+        "phone disconnected: {peer}{}",
+        if revoked { " (revoked/stopped)" } else { "" }
+    ));
     Ok(())
 }
 

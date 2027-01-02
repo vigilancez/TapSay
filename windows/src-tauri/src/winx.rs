@@ -204,6 +204,12 @@ pub fn shell_runas(exe: &str, args: &str) -> Result<(), String> {
     }
 }
 
+/// Raw HWND of the current foreground window (0 when unavailable).
+pub fn foreground_hwnd() -> isize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    unsafe { GetForegroundWindow() as isize }
+}
+
 /// File name of the process owning the foreground window, e.g. `mstsc.exe`.
 ///
 /// Used only for diagnostics: if a trigger key press is not seen at all, the log tells us
