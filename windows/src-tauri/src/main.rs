@@ -89,6 +89,7 @@ fn main() {
             app.manage(shared.clone());
 
             overlay::init(theme::resolve(&cfg));
+            overlay::set_style(cfg.overlay_layout(), cfg.overlay_visualizer());
             engine::start(shared.clone(), rx);
             let active_primary = cfg.active_hotkey_vk();
             hotkey::start(
@@ -120,6 +121,7 @@ fn main() {
             if let tauri::WindowEvent::Destroyed = event {
                 hotkey::set_capture_suspended(false);
                 commands::stop_mic_test_inner();
+                overlay::stop_preview();
                 log::info(&format!("window {} destroyed", window.label()));
             }
         })
@@ -143,6 +145,7 @@ fn main() {
             commands::check_update,
             commands::polish_history_item,
             commands::open_url,
+            commands::preview_overlay,
             commands::preview_postprocess,
             commands::set_theme,
             commands::set_language,

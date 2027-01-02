@@ -44,6 +44,14 @@ fn default_trigger_mode() -> String {
     "hold".into()
 }
 
+fn default_overlay_layout() -> String {
+    "left".into()
+}
+
+fn default_overlay_visualizer() -> String {
+    "wave".into()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -73,6 +81,10 @@ pub struct PortableSettings {
     pub theme: String,
     #[serde(default = "default_system_lang")]
     pub language: String,
+    #[serde(default = "default_overlay_layout")]
+    pub overlay_layout: String,
+    #[serde(default = "default_overlay_visualizer")]
+    pub overlay_visualizer: String,
     #[serde(default)]
     pub hardware: HardwareConfig,
     #[serde(default)]
@@ -98,6 +110,8 @@ impl From<&Config> for PortableSettings {
             history_retention_days: cfg.history_retention_days,
             theme: cfg.theme.clone(),
             language: cfg.language.clone(),
+            overlay_layout: cfg.overlay_layout().to_string(),
+            overlay_visualizer: cfg.overlay_visualizer().to_string(),
             hardware: cfg.hardware.clone(),
             network: cfg.network.clone(),
         }
@@ -141,6 +155,25 @@ impl PortableSettings {
             "zh" => "zh".into(),
             "en" => "en".into(),
             _ => "system".into(),
+        };
+        cfg.overlay_layout = match self.overlay_layout.as_str() {
+            "bottom" => "bottom".into(),
+            "top" => "top".into(),
+            "header" => "header".into(),
+            "right" => "right".into(),
+            _ => "left".into(),
+        };
+        cfg.overlay_visualizer = match self.overlay_visualizer.as_str() {
+            "meter_rgb" => "meter_rgb".into(),
+            "meter_mono" => "meter_mono".into(),
+            "meter_center" => "meter_center".into(),
+            "meter_vertical" if matches!(cfg.overlay_layout.as_str(), "left" | "right") => {
+                "meter_vertical".into()
+            }
+            "meter_vertical_mono" if matches!(cfg.overlay_layout.as_str(), "left" | "right") => {
+                "meter_vertical_mono".into()
+            }
+            _ => "wave".into(),
         };
         cfg.hardware = self.hardware.clone();
         cfg.network = self.network.clone();

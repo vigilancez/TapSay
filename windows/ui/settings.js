@@ -14,6 +14,7 @@ const TITLE_ZH = {
   history: ["识别历史", "最近上屏的文字"],
   backup: ["数据备份", "导出与导入应用设置、API Key、热词和历史"],
   network: ["网络配置", "全局代理设置（统一作用于云端服务，自动绕过本机）"],
+  appearance: ["个性化", "悬浮气泡排版形态、音量动效样式与实时预览"],
   about: ["关于", "版本、数据目录与用法"],
 };
 const TITLE_EN = {
@@ -27,6 +28,7 @@ const TITLE_EN = {
   history: ["History", "Recently inserted transcripts"],
   backup: ["Backup", "Export & import settings, API keys, hotwords & history"],
   network: ["Network", "Global proxy settings (shared by cloud services, bypasses localhost)"],
+  appearance: ["Personalization", "Floating capsule layout, audio visualizer & live preview"],
   about: ["About", "Version, data folder & usage"],
 };
 let activeTab = "history";
@@ -668,6 +670,8 @@ function paint() {
   $("netProxyUrl").value = net.proxy_url || "";
   paintProxyType(net.proxy_type || "http");
 
+  paintOverlayAppearance(cfg);
+
   const histEnabled = cfg.history_enabled !== false;
   $("historyEnabled").checked = histEnabled;
   syncHistoryEnabledUi(histEnabled);
@@ -1048,6 +1052,135 @@ function paintHistory() {
 
 // ------------------------------------------------------------------ events
 
+let overlayPreviewMode = "multiline";
+let overlayPreviewRunning = false;
+
+function paintOverlayAppearance(cfg) {
+  const validLayouts = ["left", "right", "bottom", "top", "header"];
+  const layout = validLayouts.includes(cfg && cfg.overlay_layout) ? cfg.overlay_layout : "left";
+  const allowsVertical = layout === "left" || layout === "right";
+  const validViz = [
+    "wave",
+    "meter_rgb",
+    "meter_mono",
+    "meter_center",
+    "meter_vertical",
+    "meter_vertical_mono",
+  ];
+  const isVerticalViz = (v) => v === "meter_vertical" || v === "meter_vertical_mono";
+  let viz = validViz.includes(cfg && cfg.overlay_visualizer) ? cfg.overlay_visualizer : "wave";
+  if (isVerticalViz(viz) && !allowsVertical) {
+    viz = "wave";
+    if (cfg) cfg.overlay_visualizer = "wave";
+  }
+
+  document.querySelectorAll("#overlayLayoutChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.overlayLayout === layout);
+  });
+  document.querySelectorAll("#overlayVizChips button").forEach((btn) => {
+    const isVert = isVerticalViz(btn.dataset.overlayViz);
+    btn.disabled = isVert && !allowsVertical;
+    btn.title =
+      isVert && !allowsVertical
+        ? T("仅在「左侧居中」或「右侧居中」排版下可用", "Only available with Left Centered or Right Centered layout")
+        : "";
+    btn.classList.toggle("on", btn.dataset.overlayViz === viz);
+  });
+  document.querySelectorAll("#overlayPreviewModeChips button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.previewMode === overlayPreviewMode);
+  });
+
+  const layoutHint = $("overlayLayoutHint");
+  if (layoutHint) {
+    if (layout === "top") {
+      layoutHint.textContent = T(
+        "单行保持紧凑灵动岛胶囊；超出单行自动换行并向上平滑增高，宽幅动效条居中显示在顶部，下方文字左右对称通栏铺满（最多 5 行，超出向上滚出并顶部淡出）。",
+        "Compact single-line pill expanding into a card with the wide visualizer centered on top and full-width wrapped text below (up to 5 lines with top fade)."
+      );
+    } else if (layout === "header") {
+      layoutHint.textContent = T(
+        "单行保持紧凑灵动岛胶囊；超出单行切换为卡片形态，顶部左侧显示音量动效与当前状态（如「录音中」「AI 整理」），下方文字左右对称通栏排布（最多 5 行，超出向上滚出并顶部淡出）。",
+        "Compact single-line pill that expands into a card on long sentences: compact status header (visualizer + status label) on top with full-width wrapped text below (up to 5 lines with top fade)."
+      );
+    } else if (layout === "left") {
+      layoutHint.textContent = T(
+        "动效条始终在左侧垂直居中，文字在右侧自动换行（最多 5 行）；此排版支持切换「竖向电平条」，随气泡高度自适应拉长撑满左侧。",
+        "Visualizer stays vertically centered on the left with wrapped text on the right (up to 5 lines); unlocks the Vertical LED Meter that scales with card height."
+      );
+    } else if (layout === "right") {
+      layoutHint.textContent = T(
+        "文字在左侧自然排布，动效条在右侧垂直居中（单行与多行均在右侧）；此排版支持切换「竖向电平条」，随气泡高度自适应拉长撑满右侧。",
+        "Text aligns on the left while the visualizer stays vertically centered on the right (both single- and multi-line); unlocks the Vertical LED Meter."
+      );
+    } else {
+      layoutHint.textContent = T(
+        "单行保持紧凑灵动岛胶囊；超出单行自动换行并向上平滑增高（最宽 560 px、最多 5 行，超出后向上滚出并顶部淡出），文字左右对称铺满，动效条稳坐底部正中。",
+        "Compact single-line pill that smoothly grows upward up to 5 lines (560 px wide with top fade on overflow), keeping full-width symmetric text above and the visualizer centered at the bottom."
+      );
+    }
+  }
+
+  const vizHint = $("overlayVizHint");
+  if (vizHint) {
+    if (viz === "meter_rgb") {
+      vizHint.textContent = T(
+        "录音棚分段 LED 电平条：完整复刻「测试麦克风」的绿 → 黄 → 红逐格点亮效果与峰值保持格（AI 模式仍保留紫色 ✦ 星标与边框区分）。",
+        "Studio segmented LED meter (green → yellow → red) with peak-hold indicator matching the Mic Test meter (AI mode keeps the purple ✦ badge and outline)."
+      );
+    } else if (viz === "meter_mono") {
+      vizHint.textContent = T(
+        "极简单色分段电平条：跟随当前状态色（普通浅白/青、AI 亮紫）逐格点亮并附带峰值保持格，风格最素雅克制。",
+        "Minimal monochrome segmented LED meter following the active state color (clean white/teal, purple in AI mode) with peak hold."
+      );
+    } else if (viz === "meter_center") {
+      vizHint.textContent = T(
+        "中心对称分段电平条：从正中央向左右两侧对称扩散点亮（绿 → 黄 → 红 + 双侧峰值保持），搭配「底部居中 / 顶部居中」排版视觉最对称。",
+        "Center-outward symmetric segmented LED meter (green → yellow → red with dual peak hold), balanced symmetrically with Bottom/Top Centered layouts."
+      );
+    } else if (viz === "meter_vertical") {
+      vizHint.textContent = T(
+        "竖向三色电平条（仅左/右侧居中可用）：从下往上按录音棚绿 → 黄 → 红逐格点亮并附峰值保持格，随多行气泡高度自适应拉长撑满侧边。",
+        "Vertical RGB LED meter (Left/Right Centered only): lights bottom-to-top (green → yellow → red with peak hold) and stretches dynamically to match card height."
+      );
+    } else if (viz === "meter_vertical_mono") {
+      vizHint.textContent = T(
+        "竖向单色电平条（仅左/右侧居中可用）：从下往上按当前状态色（普通浅白/青、AI 亮紫）逐格点亮并附峰值保持格，随多行气泡高度自适应拉长。",
+        "Vertical monochrome LED meter (Left/Right Centered only): lights bottom-to-top in the active state color (white/teal, purple in AI mode) with peak hold and adaptive height."
+      );
+    } else {
+      vizHint.textContent = T(
+        "经典对数 dBFS 错峰律动声波：单行 5 根，底部/顶部居中多行卡片下自动舒展为 9 根对称声波。",
+        "Logarithmic dBFS animated sound wave: 5 bars on single-line capsules and 9 symmetric bars on Bottom/Top Centered multi-line cards."
+      );
+    }
+  }
+}
+
+function stopOverlayPreview() {
+  if (!overlayPreviewRunning) return;
+  overlayPreviewRunning = false;
+  invoke("preview_overlay", { mode: "stop" }).catch(() => {});
+}
+
+function syncOverlayPreview() {
+  const shouldShow =
+    activeTab === "appearance" &&
+    !document.hidden &&
+    document.hasFocus() &&
+    state &&
+    state.config;
+  if (shouldShow) {
+    overlayPreviewRunning = true;
+    invoke("preview_overlay", {
+      mode: overlayPreviewMode,
+      layout: state.config.overlay_layout || "left",
+      visualizer: state.config.overlay_visualizer || "wave",
+    }).catch((e) => toast(String(e), "err"));
+  } else {
+    stopOverlayPreview();
+  }
+}
+
 function selectTab(tab) {
   if (!TITLE_ZH[tab]) return;
   activeTab = tab;
@@ -1063,6 +1196,7 @@ function selectTab(tab) {
   const [title, hint] = titleOf(tab);
   $("paneTitle").textContent = title;
   $("paneHint").textContent = hint;
+  syncOverlayPreview();
 }
 
 document.querySelectorAll("nav button").forEach((button) => {
@@ -1707,6 +1841,49 @@ $("historyRetention").addEventListener("change", () => {
 onToggle("autostartToggle", (v) => (state.config.autostart = v));
 onToggle("runAsAdminToggle", (v) => (state.config.run_as_admin = v));
 onToggle("rdpCompatToggle", (v) => (state.config.rdp_hotkey_compat = v));
+
+document.querySelectorAll("#overlayLayoutChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (!state || !state.config) return;
+    const nextLayout = btn.dataset.overlayLayout;
+    state.config.overlay_layout = nextLayout;
+    if (
+      (state.config.overlay_visualizer === "meter_vertical" ||
+        state.config.overlay_visualizer === "meter_vertical_mono") &&
+      nextLayout !== "left" &&
+      nextLayout !== "right"
+    ) {
+      state.config.overlay_visualizer = "wave";
+    }
+    paintOverlayAppearance(state.config);
+    markDirty();
+    syncOverlayPreview();
+  });
+});
+
+document.querySelectorAll("#overlayVizChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (!state || !state.config || btn.disabled) return;
+    state.config.overlay_visualizer = btn.dataset.overlayViz;
+    paintOverlayAppearance(state.config);
+    markDirty();
+    syncOverlayPreview();
+  });
+});
+
+document.querySelectorAll("#overlayPreviewModeChips button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    overlayPreviewMode = btn.dataset.previewMode || "multiline";
+    if (state && state.config) {
+      paintOverlayAppearance(state.config);
+    }
+    syncOverlayPreview();
+  });
+});
+
+window.addEventListener("focus", syncOverlayPreview);
+window.addEventListener("blur", stopOverlayPreview);
+document.addEventListener("visibilitychange", syncOverlayPreview);
 
 $("hotwordInput").addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;

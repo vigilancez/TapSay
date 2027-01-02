@@ -112,6 +112,8 @@ pub fn save_config(state: SharedState<'_>, config: Config) -> Result<serde_json:
     cfg.ai.timeout_secs = cfg.ai.timeout_secs.clamp(3, 30);
     cfg.hardware.trigger_mode = cfg.hardware.trigger_mode().to_string();
     cfg.hardware.led_brightness = cfg.hardware.led_brightness.min(100);
+    cfg.overlay_layout = cfg.overlay_layout().to_string();
+    cfg.overlay_visualizer = cfg.overlay_visualizer().to_string();
     if cfg.lan_port < 1024 {
         cfg.lan_port = 47654;
     }
@@ -145,7 +147,10 @@ pub fn save_config(state: SharedState<'_>, config: Config) -> Result<serde_json:
         (lan_c, bt_c)
     };
     let (history_limit, history_retention_days) = (cfg.history_limit, cfg.history_retention_days);
+    let overlay_layout = cfg.overlay_layout();
+    let overlay_visualizer = cfg.overlay_visualizer();
     *shared.cfg.lock().unwrap() = cfg;
+    crate::overlay::set_style(overlay_layout, overlay_visualizer);
     {
         let mut items = shared.history.lock().unwrap();
         history::prune(&mut items, history_limit, history_retention_days);
@@ -468,6 +473,31 @@ pub fn set_theme(
 /// Runs the real post-processing over arbitrary text so the settings page can show what
 /// would actually be typed, without duplicating the rules in JavaScript.
 #[tauri::command]
+pub fn preview_overlay(
+    app: tauri::AppHandle,
+    state: SharedState<'_>,
+    mode: String,
+    layout: Option<String>,
+    visualizer: Option<String>,
+) {
+    if mode == "stop" {
+        crate::overlay::stop_preview();
+        return;
+    }
+    let (def_layout, def_viz, is_en) = {
+        let cfg = state.inner().cfg.lock().unwrap();
+        (
+            cfg.overlay_layout().to_string(),
+            cfg.overlay_visualizer().to_string(),
+            cfg.is_english(),
+        )
+    };
+    let eff_layout = layout.unwrap_or(def_layout);
+    let eff_viz = visualizer.unwrap_or(def_viz);
+    crate::overlay::start_preview(&app, &mode, &eff_layout, &eff_viz, is_en);
+}
+
+#[tauri::command]
 pub fn preview_postprocess(
     text: String,
     punctuation_to_space: bool,
@@ -652,6 +682,7 @@ pub fn apply_backup(
         let is_en = cfg.is_english();
         hotkey::set_ai_hotkey(cfg.ai.active_hotkey_vk(cfg.active_hotkey_vk()));
         hotkey::set_rdp_compat(cfg.rdp_hotkey_compat);
+        crate::overlay::set_style(cfg.overlay_layout(), cfg.overlay_visualizer());
         crate::refresh_tray(&app, is_en);
         if let Some(w) = app.get_webview_window(crate::settings_window::LABEL) {
             let _ = w.set_title(if is_en {

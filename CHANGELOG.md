@@ -2,6 +2,18 @@
 
 All notable changes to **TapSay** are documented in this file.
 
+## [2.1.0] - 2027-01-03
+
+### Added
+- **Multi-Line Auto-Expanding Floating Overlay**: Rebuilt the native Win32/GDI+ floating capsule so long live transcripts wrap cleanly and expand upward up to 5 visible lines (`170–560 × 46–166 px`) from a pinned bottom anchor with smooth 60 fps animation and a soft top-edge fade when scrolling past 5 lines (errors also wrap cleanly instead of clipping).
+- **Personalization Tab (`Settings → Personalization`)**: New dedicated sidebar tab offering **5 overlay layouts** (`Left Centered` [default], `Right Centered`, `Bottom Centered`, `Top Centered`, `Top Status Header`) and **6 logarithmic dBFS audio visualizers** (`Dynamic Waveform` [default], `RGB Level Meter`, `Monochrome Level Meter`, `Center-Symmetric Meter`, `Vertical RGB Meter`, `Vertical Monochrome Meter` — vertical meters are dynamically height-matched and enabled exclusively on Left/Right layouts), persisted in portable backups.
+- **Automatic Persistent Live Screen Preview**: Opening **Settings → Personalization** automatically displays the real native floating capsule on screen (switchable between `Multi-line` [default], `Single-line`, and `AI Multi-line` scenes) so layout, visualizer, and light/dark theme changes morph live in real time; automatically hides on leaving the tab, window blur/minimize, closing Settings, or starting real dictation.
+
+### Changed
+- **Cleaner Capsule Visuals**: Removed the redundant right-side pulsing status dot from the floating overlay so the visualizer and text breathe with symmetric padding.
+
+---
+
 ## [2.0.2] - 2027-01-02
 
 ### Added

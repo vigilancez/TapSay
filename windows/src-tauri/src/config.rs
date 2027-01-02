@@ -590,6 +590,10 @@ pub struct Config {
     pub theme: String,
     /// "system" | "zh" | "en"
     pub language: String,
+    /// Multi-line floating capsule layout: "left" (default) | "right" | "bottom" | "top" | "header".
+    pub overlay_layout: String,
+    /// Floating capsule audio visualizer: "wave" (default) | "meter_rgb" | "meter_mono" | "meter_center" | "meter_vertical" | "meter_vertical_mono".
+    pub overlay_visualizer: String,
 }
 
 impl Default for Config {
@@ -624,11 +628,34 @@ impl Default for Config {
             pair_secret: String::new(),
             theme: "dark".into(),
             language: "system".into(),
+            overlay_layout: "left".into(),
+            overlay_visualizer: "wave".into(),
         }
     }
 }
 
 impl Config {
+    pub fn overlay_layout(&self) -> &'static str {
+        match self.overlay_layout.as_str() {
+            "bottom" => "bottom",
+            "top" => "top",
+            "header" => "header",
+            "right" => "right",
+            _ => "left",
+        }
+    }
+
+    pub fn overlay_visualizer(&self) -> &'static str {
+        let layout = self.overlay_layout();
+        match self.overlay_visualizer.as_str() {
+            "meter_rgb" => "meter_rgb",
+            "meter_mono" => "meter_mono",
+            "meter_center" => "meter_center",
+            "meter_vertical" if matches!(layout, "left" | "right") => "meter_vertical",
+            "meter_vertical_mono" if matches!(layout, "left" | "right") => "meter_vertical_mono",
+            _ => "wave",
+        }
+    }
     /// Active primary keyboard VK code (0 when keyboard trigger is disabled / peripherals-only).
     pub fn active_hotkey_vk(&self) -> u32 {
         if self.hotkey_enabled {

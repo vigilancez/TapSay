@@ -35,12 +35,13 @@
     "name": "TapSay",
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": "Windows 10, Windows 11, Android 8.0+",
-    "softwareVersion": "2.0.2",
+    "softwareVersion": "2.1.0",
     "url": "https://vigilancez.github.io/TapSay/",
-    "downloadUrl": "https://github.com/vigilancez/TapSay/releases/tag/v2.0.2",
+    "downloadUrl": "https://github.com/vigilancez/TapSay/releases/tag/v2.1.0",
     "screenshot": [
       "https://vigilancez.github.io/TapSay/desktop.png",
-      "https://vigilancez.github.io/TapSay/mobile.png"
+      "https://vigilancez.github.io/TapSay/mobile.png",
+      "https://vigilancez.github.io/TapSay/overlay.png"
     ],
     "description": "开源免费的 Windows 轻量语音输入工具，支持隐身剪贴板粘贴（兼容 RDP 远程桌面）与模拟键盘双模式，以及安卓手机局域网、Tailscale、经典蓝牙无线麦克风与输入法直发。",
     "offers": {
@@ -351,6 +352,24 @@
       height: auto;
       cursor: zoom-in;
     }
+    .hero-overlay-showcase {
+      max-width: 680px;
+      margin: 26px auto 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .showcase-overlay-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: zoom-in;
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .showcase-overlay-img:hover {
+      transform: translateY(-4px) scale(1.015);
+    }
 
     /* Lightbox for real screenshots */
     .lightbox {
@@ -371,6 +390,10 @@
       max-height: 90vh;
       border-radius: 16px;
       box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+    }
+    .lightbox img.lightbox-transparent {
+      border-radius: 0;
+      box-shadow: none;
     }
     .hero-badge {
       display: inline-flex;
@@ -1193,7 +1216,7 @@
       <a class="brand" href="#">
         <img src="./icon.png" alt="TapSay" />
         <span>TapSay</span>
-        <span class="brand-tag">v2.0.2</span>
+        <span class="brand-tag">v2.1.0</span>
       </a>
 
       <nav class="nav-links">
@@ -1235,7 +1258,7 @@
         <div class="hero-cta">
           <a class="btn btn-primary" href="#download">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span data-i18n="hero.ctaDownload">下载 v2.0.2</span>
+            <span data-i18n="hero.ctaDownload">下载 v2.1.0</span>
           </a>
           <a class="btn btn-secondary" href="https://github.com/vigilancez/TapSay" target="_blank" rel="noopener">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
@@ -1250,7 +1273,7 @@
               <img
                 id="desktopRealImg"
                 class="showcase-img"
-                src="./desktop.png?v=2.0.1"
+                src="./desktop.png?v=2.1.0"
                 alt="TapSay Windows Desktop"
               />
             </div>
@@ -1268,6 +1291,16 @@
             </div>
             <span class="side-caption" data-i18n="mock.capMobile">Android 手机端</span>
           </div>
+        </div>
+
+        <div class="hero-overlay-showcase">
+          <img
+            id="overlayRealImg"
+            class="showcase-overlay-img"
+            src="./overlay.png?v=2.1.0"
+            alt="TapSay Floating Overlay"
+          />
+          <span class="side-caption" data-i18n="mock.capOverlay">多行自适应悬浮气泡 · 5 排版 × 6 动效</span>
         </div>
       </div>
     </section>
@@ -1382,8 +1415,8 @@
             <div class="card-icon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="6" x2="8" y2="18"/><line x1="12" y1="3.5" x2="12" y2="20.5"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/></svg>
             </div>
-            <h3 data-i18n="feat.capsuleTitle">灵动岛式自适应悬浮胶囊</h3>
-            <p data-i18n="feat.capsuleDesc">纯原生 Win32 分层窗口（零常驻 Chromium），随实时字幕平滑展开（170–480 px），支持对数 dBFS 错峰声波、长句左滚淡出与 AI 紫色星标，鼠标穿透且绝不抢焦点。</p>
+            <h3 data-i18n="feat.capsuleTitle">多行自适应悬浮气泡 &amp; 个性化</h3>
+            <p data-i18n="feat.capsuleDesc">纯原生 Win32 分层窗口（零常驻 Chromium），长句自动换行向上展开至最多 5 行（170–560 px）；独立「个性化」页提供 5 种排版 × 6 款声波/电平条动效与屏幕真气泡实时预览，鼠标穿透不抢焦点。</p>
           </div>
 
           <!-- Card 8: Independent Triggers & Global Proxy -->
@@ -1629,7 +1662,7 @@
       <div class="container">
         <div class="sec-head">
           <span class="sec-eyebrow" data-i18n="dl.eyebrow">Download</span>
-          <h2 data-i18n="dl.title">立即获取 TapSay v2.0.2</h2>
+          <h2 data-i18n="dl.title">立即获取 TapSay v2.1.0</h2>
           <p data-i18n="dl.sub">开源免费，所有安装包均托管在 GitHub Releases 并附带 SHA-256 校验。</p>
         </div>
 
@@ -1640,8 +1673,8 @@
             </div>
             <h3 data-i18n="dl.winSetupTitle">Windows 安装版</h3>
             <p data-i18n="dl.winSetupDesc">中英文自适应安装向导，默认普通权限免 UAC 安装（支持常规设置按需提权），含快捷方式与一键卸载。</p>
-            <div class="dl-meta">TapSay-2.0.2-win64-setup.exe · 4.1 MB</div>
-            <a class="btn btn-primary" href="https://github.com/vigilancez/TapSay/releases/download/v2.0.2/TapSay-2.0.2-win64-setup.exe" data-i18n="dl.winSetupBtn">下载安装版</a>
+            <div class="dl-meta">TapSay-2.1.0-win64-setup.exe · 4.1 MB</div>
+            <a class="btn btn-primary" href="https://github.com/vigilancez/TapSay/releases/download/v2.1.0/TapSay-2.1.0-win64-setup.exe" data-i18n="dl.winSetupBtn">下载安装版</a>
           </div>
 
           <div class="dl-card">
@@ -1650,8 +1683,8 @@
             </div>
             <h3 data-i18n="dl.winPortTitle">Windows 单文件绿色版</h3>
             <p data-i18n="dl.winPortDesc">无需安装、不写注册表，下载后双击即可运行，适合 U 盘随身携带或便携使用。</p>
-            <div class="dl-meta">TapSay-2.0.2-win64.exe · 6.6 MB</div>
-            <a class="btn btn-secondary" href="https://github.com/vigilancez/TapSay/releases/download/v2.0.2/TapSay-2.0.2-win64.exe" data-i18n="dl.winPortBtn">下载单文件版</a>
+            <div class="dl-meta">TapSay-2.1.0-win64.exe · 6.7 MB</div>
+            <a class="btn btn-secondary" href="https://github.com/vigilancez/TapSay/releases/download/v2.1.0/TapSay-2.1.0-win64.exe" data-i18n="dl.winPortBtn">下载单文件版</a>
           </div>
 
           <div class="dl-card">
@@ -1661,13 +1694,13 @@
             <h3 data-i18n="dl.androidTitle">Android 配套 App</h3>
             <p data-i18n="dl.androidDesc">支持局域网 / Tailscale / 经典蓝牙三通道连接、AI 整理开关与手机输入法直发上屏（Android 8.0+）。</p>
             <div class="dl-meta">TapSayMic-1.3.0.apk · 1.5 MB</div>
-            <a class="btn btn-secondary" href="https://github.com/vigilancez/TapSay/releases/download/v2.0.2/TapSayMic-1.3.0.apk" data-i18n="dl.androidBtn">下载 Android APK</a>
+            <a class="btn btn-secondary" href="https://github.com/vigilancez/TapSay/releases/download/v2.1.0/TapSayMic-1.3.0.apk" data-i18n="dl.androidBtn">下载 Android APK</a>
           </div>
         </div>
 
         <div class="dl-footer">
-          <a href="https://github.com/vigilancez/TapSay/releases/tag/v2.0.2" target="_blank" rel="noopener" data-i18n="dl.allAssets">查看 v2.0.2 发布页</a>
-          <a href="https://github.com/vigilancez/TapSay/releases/download/v2.0.2/SHA256SUMS.txt" target="_blank" rel="noopener">SHA256SUMS.txt</a>
+          <a href="https://github.com/vigilancez/TapSay/releases/tag/v2.1.0" target="_blank" rel="noopener" data-i18n="dl.allAssets">查看 v2.1.0 发布页</a>
+          <a href="https://github.com/vigilancez/TapSay/releases/download/v2.1.0/SHA256SUMS.txt" target="_blank" rel="noopener">SHA256SUMS.txt</a>
           <a href="https://github.com/vigilancez/TapSay/blob/main/docs/setup-guide.md" target="_blank" rel="noopener" data-i18n="dl.setupGuide">配置教程</a>
         </div>
         <p style="margin:14px auto 0;max-width:680px;text-align:center;font-size:12.5px;color:var(--text-soft);line-height:1.6;" data-i18n="dl.smartscreen">提示：TapSay 为开源免费软件，尚未购买商业代码签名证书；首次运行若遇 Windows SmartScreen 蓝框提示，点击「更多信息 → 仍要运行」即可，亦可通过 SHA256SUMS.txt 校验文件。</p>
@@ -1709,7 +1742,7 @@
         "hero.badge": "Rust + Tauri 原生桌面 · Windows 10/11 & Android",
         "hero.title1": "轻量语音输入工具",
         "hero.sub": "可用电脑端的麦克风直接输入，也可以通过局域网、Tailscale 或蓝牙把手机变成无线麦克风输入",
-        "hero.ctaDownload": "下载 v2.0.2",
+        "hero.ctaDownload": "下载 v2.1.0",
         "hero.ctaGithub": "查看 GitHub 源码",
         "demo.windowTitle": "任意焦点窗口 — 笔记 / 聊天 / 代码编辑器 / RDP 远程桌面",
         "demo.editorHint": "实时互动体验区",
@@ -1760,8 +1793,8 @@
         "feat.deckBadge": "即将开源",
         "feat.deckTitle": "TapSay Deck USB 硬件控制器",
         "feat.deckDesc": "内置纯 USB Vendor HID 驱动，无需键盘钩子即可 100% 穿透 RDP 与虚拟机；设置页支持可视化自定义旋钮与三键映射及状态 RGB 灯效（3D 打印外壳与 DIY 固件持续打磨中，即将开源）。",
-        "feat.capsuleTitle": "灵动岛式自适应悬浮胶囊",
-        "feat.capsuleDesc": "纯原生 Win32 分层窗口（零常驻 Chromium），随实时字幕平滑展开（170–480 px），支持对数 dBFS 错峰声波、长句左滚淡出与 AI 紫色星标，鼠标穿透且绝不抢焦点。",
+        "feat.capsuleTitle": "多行自适应悬浮气泡 & 个性化",
+        "feat.capsuleDesc": "纯原生 Win32 分层窗口（零常驻 Chromium），长句自动换行向上展开至最多 5 行（170–560 px）；独立「个性化」页提供 5 种排版 × 6 款声波/电平条动效与屏幕真气泡实时预览，鼠标穿透不抢焦点。",
         "feat.triggerProxyTitle": "三路独立触发 & 全局代理",
         "feat.triggerProxyDesc": "键盘主键、独立 AI 键与硬件控制器各自独立支持按住/开关/混合模式，可关闭键盘热键进入仅外设模式；内置延迟建连 + 30 秒静音收尾，以及自动绕过本机的 HTTP / SOCKS5 全局代理。",
         "remote.eyebrow": "Remote & VM Compatibility",
@@ -1811,7 +1844,7 @@
         "flow.s3Title": "松开瞬间文字直达光标",
         "flow.s3Desc": "文字经过热词与标点后处理后直接落入当前焦点窗口，隐身剪贴板模式随后自动还原你原来的剪贴板内容。",
         "dl.eyebrow": "Download",
-        "dl.title": "立即获取 TapSay v2.0.2",
+        "dl.title": "立即获取 TapSay v2.1.0",
         "dl.sub": "开源免费，所有安装包均托管在 GitHub Releases 并附带 SHA-256 校验。",
         "dl.winSetupTitle": "Windows 安装版",
         "dl.winSetupDesc": "中英文自适应安装向导，默认普通权限免 UAC 安装（支持常规设置按需提权），含快捷方式与一键卸载。",
@@ -1822,7 +1855,7 @@
         "dl.androidTitle": "Android 配套 App",
         "dl.androidDesc": "支持局域网 / Tailscale / 经典蓝牙三通道连接、AI 整理开关与手机输入法直发上屏（Android 8.0+）。",
         "dl.androidBtn": "下载 Android APK",
-        "dl.allAssets": "查看 v2.0.2 发布页",
+        "dl.allAssets": "查看 v2.1.0 发布页",
         "dl.setupGuide": "配置教程",
         "dl.designDoc": "阅读架构设计文档",
         "dl.smartscreen": "提示：TapSay 为开源免费软件，尚未购买商业代码签名证书；首次运行若遇 Windows SmartScreen 蓝框提示，点击「更多信息 → 仍要运行」即可，亦可通过 SHA256SUMS.txt 校验文件。",
@@ -1844,6 +1877,7 @@
         "mock.srcLocal": "本机",
         "mock.capDesktop": "Windows 桌面端",
         "mock.capMobile": "Android 手机端",
+        "mock.capOverlay": "多行自适应悬浮气泡 · 5 排版 × 6 动效",
         "mock.phoneSwipe": "左滑或点此使用手机输入法 →"
       },
       en: {
@@ -1859,7 +1893,7 @@
         "hero.badge": "Native Rust + Tauri · Windows 10/11 & Android",
         "hero.title1": "Lightweight Voice Input",
         "hero.sub": "Speak directly with your PC microphone, or use your Android phone as a wireless mic over LAN, Tailscale, or Bluetooth.",
-        "hero.ctaDownload": "Download v2.0.2",
+        "hero.ctaDownload": "Download v2.1.0",
         "hero.ctaGithub": "View on GitHub",
         "demo.windowTitle": "Any focused window — Notes / Chat / IDE / RDP Remote Desktop",
         "demo.editorHint": "Interactive Playground",
@@ -1910,8 +1944,8 @@
         "feat.deckBadge": "Coming Soon",
         "feat.deckTitle": "TapSay Deck USB Controller",
         "feat.deckDesc": "Built-in native USB Vendor HID driver bypasses keyboard hooks for 100% reliable RDP & VM triggering, with live visual mapping for the knob, 3 keys, and RGB status ring (open-source 3D shell & DIY firmware coming soon).",
-        "feat.capsuleTitle": "Dynamic Island Floating Capsule",
-        "feat.capsuleDesc": "Pure native Win32 layered window (zero resident Chromium) that smoothly expands from 170 to 480 px with live captions, logarithmic dBFS waveform, left-fade tail scrolling, and AI purple sparkle mode—click-through and never steals focus.",
+        "feat.capsuleTitle": "Multi-Line Capsule & Personalization",
+        "feat.capsuleDesc": "Pure native Win32 layered window (zero resident Chromium) that wraps long captions upward up to 5 lines (170–560 px), with a Personalization tab offering 5 layouts × 6 waveform/meter visualizers and live on-screen preview—click-through and never steals focus.",
         "feat.triggerProxyTitle": "Decoupled Triggers & Global Proxy",
         "feat.triggerProxyDesc": "Independent Hold / Toggle / Hybrid modes across Keyboard, AI Key, and Deck, plus zero-hotkey Peripherals-Only Mode, lazy cloud connect with 30 s silence auto-stop, and unified HTTP / SOCKS5 proxy that bypasses localhost.",
         "remote.eyebrow": "Remote & VM Compatibility",
@@ -1961,7 +1995,7 @@
         "flow.s3Title": "Release to insert at cursor",
         "flow.s3Desc": "Post-processed text lands right where your cursor is, and stealth clipboard mode automatically restores your previous clipboard.",
         "dl.eyebrow": "Download",
-        "dl.title": "Get TapSay v2.0.2",
+        "dl.title": "Get TapSay v2.1.0",
         "dl.sub": "Free and open source. All binaries are hosted on GitHub Releases with SHA-256 checksums.",
         "dl.winSetupTitle": "Windows Installer",
         "dl.winSetupDesc": "Bilingual (ZH/EN) 64-bit setup wizard with zero-UAC default install (on-demand admin elevation in General Settings) and clean uninstall.",
@@ -1972,7 +2006,7 @@
         "dl.androidTitle": "Android Companion APK",
         "dl.androidDesc": "Signed release build with LAN, Tailscale, Classic Bluetooth, AI Polish toggle, and direct phone IME input (Android 8.0+).",
         "dl.androidBtn": "Download APK",
-        "dl.allAssets": "View v2.0.2 Release",
+        "dl.allAssets": "View v2.1.0 Release",
         "dl.setupGuide": "Setup Guide",
         "dl.designDoc": "Read Architecture Doc",
         "dl.smartscreen": "Note: TapSay is unsigned open-source software. If Windows SmartScreen warns on first launch, click \"More info → Run anyway\" (verify with SHA256SUMS.txt if needed).",
@@ -1994,6 +2028,7 @@
         "mock.srcLocal": "Local",
         "mock.capDesktop": "Windows Desktop",
         "mock.capMobile": "Android App",
+        "mock.capOverlay": "Multi-Line Floating Capsule · 5 Layouts × 6 Visualizers",
         "mock.phoneSwipe": "Swipe left for Phone IME →"
       }
     };
@@ -2105,10 +2140,13 @@
     });
 
     // Lightbox click binding for real screenshots
-    ["desktopRealImg", "mobileRealImg"].forEach((id) => {
+    ["desktopRealImg", "mobileRealImg", "overlayRealImg"].forEach((id) => {
       const img = document.getElementById(id);
+      if (!img) return;
       img.addEventListener("click", () => {
-        document.getElementById("lightboxImg").src = img.src;
+        const lbImg = document.getElementById("lightboxImg");
+        lbImg.src = img.src;
+        lbImg.classList.toggle("lightbox-transparent", id === "overlayRealImg");
         document.getElementById("lightbox").classList.add("open");
       });
     });

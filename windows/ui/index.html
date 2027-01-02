@@ -90,6 +90,12 @@
             </span>
             <span>网络配置</span>
           </button>
+          <button data-tab="appearance">
+            <span class="ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="5"/><line x1="8" y1="10.5" x2="8" y2="13.5"/><line x1="11" y1="8.5" x2="11" y2="15.5"/><line x1="14" y1="10" x2="14" y2="14"/><line x1="17" y1="11" x2="17" y2="13"/></svg>
+            </span>
+            <span>个性化</span>
+          </button>
           <button data-tab="general">
             <span class="ico" aria-hidden="true">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -942,6 +948,44 @@
               </div>
               <p class="help">开启后，全部云端识别服务（豆包 / 千问 / Gemini / Deepgram / OpenAI &amp; Groq）、AI 整理与检查更新统一经此代理联网；本机地址（<code>127.0.0.1</code> / <code>localhost</code>）始终自动直连绕过。</p>
               <p class="help">HTTP 与 SOCKS5 均支持全链路（含 WebSocket 与 HTTP 接口）及 <code>账号:密码@主机:端口</code> 认证；直接粘贴带 <code>http://</code> 或 <code>socks5://</code> 前缀的地址会自动识别协议，不自动读取 Windows 系统代理。</p>
+            </div>
+          </section>
+
+          <!-- ------------------------------------------------------- appearance -->
+          <section class="pane" id="pane-appearance">
+            <div class="card">
+              <h3>悬浮气泡排版</h3>
+              <div class="seg seg-wrap" id="overlayLayoutChips">
+                <button type="button" data-overlay-layout="left">左侧居中（默认）</button>
+                <button type="button" data-overlay-layout="right">右侧居中</button>
+                <button type="button" data-overlay-layout="bottom">底部居中</button>
+                <button type="button" data-overlay-layout="top">顶部居中</button>
+                <button type="button" data-overlay-layout="header">顶栏状态头</button>
+              </div>
+              <p class="help" id="overlayLayoutHint">动效条始终在左侧垂直居中，文字在右侧自动换行（最多 5 行）；此排版支持切换「竖向电平条」，随气泡高度自适应拉长撑满左侧。</p>
+            </div>
+
+            <div class="card">
+              <h3>音量动效样式</h3>
+              <div class="seg seg-wrap" id="overlayVizChips">
+                <button type="button" data-overlay-viz="wave">动态声波（默认）</button>
+                <button type="button" data-overlay-viz="meter_rgb">三色电平条</button>
+                <button type="button" data-overlay-viz="meter_mono">单色电平条</button>
+                <button type="button" data-overlay-viz="meter_center">中心对称电平条</button>
+                <button type="button" data-overlay-viz="meter_vertical">竖向三色电平条</button>
+                <button type="button" data-overlay-viz="meter_vertical_mono">竖向单色电平条</button>
+              </div>
+              <p class="help" id="overlayVizHint">经典对数 dBFS 错峰律动声波：单行 5 根，底部/顶部居中多行卡片下自动舒展为 9 根对称声波。</p>
+            </div>
+
+            <div class="card">
+              <h3>实时预览场景</h3>
+              <div class="seg" id="overlayPreviewModeChips">
+                <button type="button" data-preview-mode="multiline" class="on">多行（默认）</button>
+                <button type="button" data-preview-mode="single">单行</button>
+                <button type="button" data-preview-mode="ai_multiline">AI 多行</button>
+              </div>
+              <p class="help">打开「个性化」页时会在屏幕底部自动常驻显示真实悬浮气泡，点击上方任意排版、动效或预览场景均可即时切换对比；切去其他设置页、窗口失焦/最小化或关闭设置窗口时自动隐藏（记得点右下角「保存」生效）。</p>
             </div>
           </section>
 
